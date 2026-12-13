@@ -71,6 +71,40 @@ class ComputeTests(unittest.TestCase):
                    ev(4 * H, "system.sleep")])["days"][0]
         self.assertEqual(apps(day), {"Safari": 2 * H})
 
+    def test_idle_ends_with_every_reset_of_the_agent(self):
+        # Der Agent setzt die Leerlauf-Erkennung bei diesen Wechseln zurück, ohne user.active
+        # zu melden; danach muss wieder gezählt werden (80 s statt 180 s war der Fehler).
+        for block, unblock in (("screen.locked", "screen.unlocked"), ("system.sleep", "system.wake"),
+                               ("session.inactive", "session.active"),
+                               ("recording.paused", "recording.resumed")):
+            day = run([ev(0, "agent.started"), ev(0, "app.activated", "Safari"),
+                       ev(400, "user.idle", since=T0 + 80), ev(500, block), ev(600, unblock),
+                       ev(700, "system.sleep")], now=800)["days"][0]
+            self.assertEqual(apps(day), {"Safari": 180}, block)
+
+    def test_idle_then_wake_with_screen_still_locked(self):
+        day = run([ev(0, "agent.started"), ev(0, "app.activated", "Safari"),
+                   ev(400, "user.idle", since=T0 + 80), ev(450, "screen.locked"), ev(500, "system.sleep"),
+                   ev(600, "system.wake"), ev(650, "screen.unlocked"), ev(700, "system.sleep")],
+                  now=800)["days"][0]
+        self.assertEqual(apps(day), {"Safari": 80 + 50})
+
+    def test_idle_reset_keeps_other_blocks(self):
+        # Entsperren beendet den Leerlauf, aber ein anderes Konto in der Sitzung blockiert weiter.
+        day = run([ev(0, "agent.started"), ev(0, "app.activated", "Safari"),
+                   ev(400, "user.idle", since=T0 + 80), ev(450, "session.inactive"), ev(500, "screen.locked"),
+                   ev(600, "screen.unlocked"), ev(650, "session.active"), ev(700, "system.sleep")],
+                  now=800)["days"][0]
+        self.assertEqual(apps(day), {"Safari": 80 + 50})
+
+    def test_details_that_are_not_a_dictionary_are_ignored(self):
+        events = [ev(0, "agent.started"), ev(0, "app.observed", "Safari"), ev(100, "app.activated", "Mail"),
+                  ev(200, "user.idle"), ev(300, "system.sleep")]
+        events[1]["details"] = "frontmost"
+        events[3]["details"] = ["since"]
+        day = run(events, now=400)["days"][0]
+        self.assertEqual(apps(day), {"Mail": 100})
+
     def test_idle_since_before_an_activation_trims_both(self):
         # Eine App kann sich ohne Eingabe in den Vordergrund holen; zählt trotzdem nicht.
         day = run([ev(0, "agent.started"), ev(H, "app.activated", "Safari"),
