@@ -342,15 +342,17 @@ releases go to `main`.
 
 | Phase | Content | State |
 |---|---|---|
-| 0 · Foundation | Tailscale, standard account, managed mode, root watchdog | built, hardware acceptance pending |
-| A · Live screen via Apple | Viewer seam, Apple Screen Sharing over Tailscale | built, hardware acceptance pending. After this, TeamViewer can go |
+| 0 · Foundation | Tailscale, standard account, managed mode, root watchdog | released in 0.2.0, accepted on a test Mac |
+| A · Live screen via Apple | Viewer seam, Apple Screen Sharing over Tailscale | released in 0.2.0, accepted on a test Mac. TeamViewer can go |
 | B1 · Own screen stream | Swift module (ScreenCaptureKit) behind the same seam, view only | stream relay and in-dashboard viewer built and tested with a demo source (`--demo`); Swift source open: depends on the [CaptureProbe](tools/capture-probe/README.md) results and [code signing](docs/CODE-SIGNATUR.md) |
 | B2 · Own remote control | Mouse / keyboard via CGEvent | open |
 | B3 · Polish | H.264, latency; decide whether Apple Screen Sharing can be switched off | open |
 
 Known risk for phase B: since macOS 15, apps that record the screen trigger a
-roughly monthly re-approval prompt that cannot be avoided without MDM. Apple's
-own Screen Sharing is not affected. Details in [docs/CODE-SIGNATUR.md](docs/CODE-SIGNATUR.md).
+roughly monthly re-approval prompt. MDM can suppress it; Apple also offers a
+persistent content capture entitlement for VNC apps that requires Apple's
+approval, and whether it applies to tidemark is still open. Apple's own Screen
+Sharing is not affected. Details in [docs/CODE-SIGNATUR.md](docs/CODE-SIGNATUR.md).
 
 ## References
 

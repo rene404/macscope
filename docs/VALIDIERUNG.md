@@ -1,6 +1,21 @@
-# Prüfprotokoll — 26. November 2026
+# Prüfprotokoll
 
-## Hier ausgeführte Prüfungen
+## Aktueller Nachweis: CI
+
+Maßgeblich ist die CI auf GitHub (Workflow in `.github/workflows/`), die bei
+jedem Push und Pull Request läuft:
+
+| Job | Umgebung | Inhalt |
+| --- | --- | --- |
+| Tests | macOS, Python 3.11 und 3.13 | gesamte Testsuite (`python -m unittest discover -s tests`, Stand 0.2.0: 203 Tests), Syntaxprüfung der Skripte, Swift-Build von CaptureProbe |
+| Browser | Linux, Chromium | gerenderter Dashboard-Test (`tests/browser_smoke.py`) |
+
+Die Hardware-Abnahme von 0.2.0 ist in den Issues #7–#10 dokumentiert. Das
+folgende Protokoll vom 26. November 2026 ist historisch (früher Prototyp,
+Linux); die dort genannte Testzahl ist veraltet.
+
+## Protokoll vom 26. November 2026
+
 
 Umgebung: Linux, Python 3.12. Der echte macOS-Collector wurde nicht ausgeführt.
 

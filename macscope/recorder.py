@@ -29,7 +29,7 @@ from pathlib import Path
 
 from . import managed
 from .service import ServiceError
-from .store import Store, load_token, private_directory
+from .store import COMMAND_STATUSES, Store, load_token, private_directory
 
 MAX_REQUEST = 64 * 1024
 MAX_RESPONSE = 4 * 1024 * 1024
@@ -63,6 +63,10 @@ def peer_uid(sock) -> int:
     return struct.unpack("3i", raw)[1]
 
 
+def _optional(value, kind):
+    return value is None or type(value) is kind
+
+
 def _validate(op, args):
     if op == "events":
         limit = args.get("limit", 100)
@@ -81,6 +85,21 @@ def _validate(op, args):
         timestamp = args.get("timestamp")
         if timestamp is not None and (type(timestamp) not in (int, float) or timestamp > time.time() + 60):
             raise ValueError("Ungültiger Zeitpunkt.")
+        # details fehlt oder ist ein Dictionary: Die Auswertungen lesen es mit .get().
+        # null bleibt erlaubt (wird als {} gespeichert), damit ein Agent älterer Version
+        # während eines Updates keine Ereignisse verliert.
+        if not isinstance(args.get("details", {}), (dict, type(None))):
+            raise ValueError("Ungültige Ereignisdetails.")
+        app = args.get("app")
+        if app is not None and (not isinstance(app, dict) or not _optional(app.get("name"), str)
+                                or not _optional(app.get("bundle_id"), str)
+                                or not _optional(app.get("pid"), int)):
+            raise ValueError("Ungültige App-Angaben.")
+    elif op == "set_command":
+        if not isinstance(args.get("command_id"), str) or not isinstance(args.get("message"), str):
+            raise ValueError("Ungültiger Auftrag.")
+        if args.get("status") not in COMMAND_STATUSES:
+            raise ValueError("Ungültiger Auftragsstatus.")
 
 
 def handle(store, token, request) -> dict:
@@ -248,10 +267,18 @@ class RemoteStore:
             raise ValueError(message)
         raise ServiceError(message, int(response.get("status") or 500))
 
+    def _send_event(self, kind, app, details, timestamp):
+        # Ohne Details das Feld weglassen statt null zu senden.
+        extra = {} if details is None else {"details": details}
+        return self._call("event", kind=kind, app=app, timestamp=timestamp, **extra)
+
     def _flush(self):
         while self._pending:
-            kind, app, details, timestamp = self._pending[0]
-            self._call("event", kind=kind, app=app, details=details, timestamp=timestamp)
+            try:
+                self._send_event(*self._pending[0])
+            except ValueError:
+                # Vom Dienst abgelehnt: verwerfen, sonst blockiert es den Puffer dauerhaft.
+                log.warning("Gepuffertes Ereignis %s abgelehnt und verworfen", self._pending[0][0])
             self._pending.popleft()
 
     def wait(self, seconds=30.0, interval=1.0, sleep=time.sleep):
@@ -274,7 +301,7 @@ class RemoteStore:
         timestamp = time.time() if timestamp is None else timestamp
         try:
             self._flush()
-            return self._call("event", kind=kind, app=app, details=details, timestamp=timestamp)
+            return self._send_event(kind, app, details, timestamp)
         except RecorderUnavailable:
             if len(self._pending) == self._pending.maxlen:
                 log.warning("Puffer voll: ältestes nicht gespeichertes Ereignis verworfen")

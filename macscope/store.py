@@ -12,6 +12,15 @@ from typing import Any
 
 from . import summary as usage
 
+# Auftragsstatus und erlaubte Wechsel (siehe Service.tick): Aus "queued" wird beim
+# Ausführen ein Ergebnis oder "requested"; "requested" endet mit bestätigtem Ende oder
+# "unconfirmed". Alle übrigen Status sind endgültig.
+COMMAND_TRANSITIONS = {
+    "queued": frozenset({"requested", "expired", "failed", "not_running", "refused", "unconfirmed"}),
+    "requested": frozenset({"terminated", "unconfirmed"}),
+}
+COMMAND_STATUSES = frozenset().union(*COMMAND_TRANSITIONS.values())
+
 
 def private_directory(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -160,9 +169,11 @@ class Store:
 
     def set_command(self, command_id: str, status: str, message: str):
         with self.connect() as connection:
-            row = connection.execute("SELECT target FROM commands WHERE id=?", (command_id,)).fetchone()
+            row = connection.execute("SELECT target,status FROM commands WHERE id=?", (command_id,)).fetchone()
             if row is None:
                 raise ValueError("Unbekannter Auftrag.")
+            if status not in COMMAND_TRANSITIONS.get(row[1], ()):
+                raise ValueError(f"Auftragsstatus {row[1]} kann nicht zu {status} wechseln.")
             connection.execute(
                 "UPDATE commands SET status=?,message=?,updated_at=? WHERE id=?",
                 (status, message, time.time(), command_id),

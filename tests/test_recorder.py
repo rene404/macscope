@@ -40,6 +40,34 @@ class HandleTests(unittest.TestCase):
         self.assertEqual(self.call("event", kind="x", timestamp=time.time() + 3600)["status"], 400)
         self.assertEqual(self.call("set_command", command_id="nope", status="x", message="y")["status"], 400)
 
+    def test_event_details_and_app_must_be_well_formed(self):
+        # Ein gespeichertes details ohne Dictionary ließ die Tageszusammenfassung abbrechen.
+        for args in [{"details": "x"}, {"details": 0}, {"details": [1]}, {"app": "Safari"},
+                     {"app": {"name": 5}}, {"app": {"bundle_id": ["a"]}}, {"app": {"pid": "7"}}]:
+            response = self.call("event", kind="user.idle", **args)
+            self.assertEqual(response["status"], 400, args)
+        self.assertEqual(self.store.events(limit=5)["events"], [])
+        self.assertTrue(self.call("event", kind="user.idle", details={"since": 1.0})["ok"])
+        self.assertTrue(self.call("event", kind="screen.locked")["ok"])
+        self.assertTrue(self.call("event", kind="screen.unlocked", details=None)["ok"])  # Agent vor 0.2.1
+
+    def test_command_status_and_transitions_are_checked(self):
+        command_id = self.store.create_command({"name": "A", "bundle_id": "a", "pid": 1, "launched_at": 1.0})
+        for args in [{"status": "queued"}, {"status": "deleted"}, {"status": 1},
+                     {"status": "terminated", "message": 5}, {"status": "terminated", "command_id": 5}]:
+            response = self.call("set_command", **{"command_id": command_id, "message": "m", **args})
+            self.assertEqual(response["status"], 400, args)
+        # queued -> terminated überspringt "requested" und ist nicht erlaubt.
+        self.assertEqual(self.call("set_command", command_id=command_id, status="terminated",
+                                   message="m")["status"], 400)
+        self.assertTrue(self.call("set_command", command_id=command_id, status="requested", message="m")["ok"])
+        self.assertTrue(self.call("set_command", command_id=command_id, status="terminated", message="m")["ok"])
+        # Endgültig: Ein abgeschlossener Auftrag ändert sich nicht mehr.
+        for status in ("requested", "unconfirmed", "failed"):
+            self.assertEqual(self.call("set_command", command_id=command_id, status=status,
+                                       message="m")["status"], 400, status)
+        self.assertEqual(self.store.command(command_id)["status"], "terminated")
+
     def test_round_trip_ping_and_token(self):
         self.assertTrue(self.call("event", kind="app.launched", app={"name": "A", "bundle_id": "a", "pid": 1})["ok"])
         events = self.call("events", limit=5)["result"]["events"]
@@ -89,6 +117,8 @@ class SocketTests(unittest.TestCase):
         self.assertEqual(remote.token(), TOKEN)
         app = {"name": "TextEdit", "bundle_id": "com.apple.TextEdit", "pid": 7, "launched_at": 1.0}
         remote.event("app.launched", app, {"x": 1})
+        remote.event("screen.locked")  # ohne Details: Feld wird weggelassen, nicht null
+        self.assertEqual(remote.pending(), 0)
         command_id = remote.create_command(app)
         remote.set_command(command_id, "requested", "läuft")
         self.assertEqual(remote.command(command_id)["status"], "requested")
@@ -131,6 +161,17 @@ class SocketTests(unittest.TestCase):
         events = self.store.events(limit=5)["events"]
         self.assertEqual([e["kind"] for e in events], ["system.wake", "system.sleep"])
         self.assertEqual(events[1]["timestamp"], 1000.0)
+
+    def test_rejected_buffered_event_does_not_block_the_buffer(self):
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        remote.event("user.idle", details="kaputt", timestamp=1000.0)
+        remote.event("system.sleep", timestamp=1001.0)
+        self.serve()
+        with self.assertLogs("macscope.recorder", "WARNING"):
+            remote.event("system.wake")
+        self.assertEqual(remote.pending(), 0)
+        self.assertEqual(self.kinds(), ["system.wake", "system.sleep"])
 
     def test_reconnects_after_recorder_restart(self):
         server = self.serve()

@@ -1,6 +1,6 @@
 # Entscheidungsvorlage: Code-Signatur für das Swift-Live-Modul (B1)
 
-Stand: 2026-11-27 · Entscheidung erst vor B1 nötig, **nach** dem CaptureProbe-Test.
+Stand: 2026-12-13 · Entscheidung erst vor B1 nötig, **nach** dem CaptureProbe-Test.
 
 ## Warum die Signatur zählt
 
@@ -14,9 +14,17 @@ Admin-Passwort freigeben.
 **Die Signatur löst die wiederkehrende Rückfrage nicht.** Seit macOS 15
 (Sequoia) fragt macOS bei Programmen, die den Bildschirm per ScreenCaptureKit
 aufnehmen, **etwa monatlich** erneut nach, ob die Freigabe bestehen bleiben soll.
-Das gilt unabhängig von der Signatur. Entwickler haben keinen Weg, das zu
-umgehen. Nur eine MDM-Verwaltung kann es per `forceBypassScreenCaptureAlert`
-unterdrücken, und auch das wirkt laut Berichten nicht vollständig.
+Das gilt unabhängig von der Signatur. Eine MDM-Verwaltung kann es per
+`forceBypassScreenCaptureAlert` unterdrücken, und auch das wirkt laut Berichten
+nicht vollständig.
+
+Daneben gibt es für Entwickler einen zweiten, **genehmigungspflichtigen** Weg:
+das Entitlement [`com.apple.developer.persistent-content-capture`](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.persistent-content-capture)
+für VNC-Anwendungen, die dauerhaft den Bildschirm aufnehmen. Apple muss es auf
+Antrag freigeben; es setzt damit praktisch Option C (Developer Program) voraus.
+Offen und vor einer Entscheidung zu prüfen: ob Apple es für tidemark erteilen
+würde und ob es die wiederkehrende Rückfrage auf der konkreten macOS-Version
+tatsächlich verhindert (siehe Entscheidungen #14 und #15).
 
 Für den Ziel-Mac heißt das: **Der Benutzer sähe ungefähr einmal im Monat eine
 Systemrückfrage**, die er bestätigen müsste. Apples eigene Bildschirmfreigabe
