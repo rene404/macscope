@@ -20,26 +20,6 @@ docs in [`docs/`](docs) are in German.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    subgraph Viewer["Viewer Mac (laptop)"]
-      B["Browser: dashboard"]
-      SS["Screen Sharing.app"]
-    end
-    subgraph Target["Target Mac"]
-      A["macscope agent<br/>(user session, AppKit)"]
-      R["root recorder<br/>(LaunchDaemon)"]
-      DB[("SQLite timeline")]
-      W["root watchdog<br/>(LaunchDaemon)"]
-      ARD["Apple Screen Sharing<br/>(system service)"]
-    end
-    B -- "SSH tunnel over Tailscale" --> A
-    A -- "Unix socket" --> R
-    R --> DB
-    W -. "keeps the agent running" .-> A
-    SS -- "VNC over Tailscale" --> ARD
-```
-
 - An **agent** runs in the logged-in user session on the target Mac. It records
   app launches, quits, activations, sleep and wake, screen lock / unlock, and
   periods without user input (idle, default 5 minutes) into a local SQLite database and serves a dashboard on `127.0.0.1` only.
