@@ -9,9 +9,10 @@ activity timeline, safe remote actions and live screen access over
 encrypted, even when Tailscale has to relay it.
 Everything stays on the target Mac and is reached through an encrypted tunnel.
 
-> **Status: 0.2 in preparation.** Unit, HTTP and browser tests run in CI, but
-> the native macOS parts (AppKit events, LaunchAgents, managed mode) have **not
-> yet been accepted on real hardware**. See [Roadmap](#roadmap).
+> **Status: 0.2.1.** Phase 0 and A (activity timeline, managed mode, live
+> screen via Apple Screen Sharing) were accepted on a test Mac with 0.2.0.
+> Unit, HTTP and browser tests run in CI. See [Roadmap](#roadmap) and the
+> [changelog](CHANGELOG.md).
 
 The Python package is called `macscope` (the original prototype name); the
 project and repository are called `tidemark`. The dashboard UI and the detailed
