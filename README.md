@@ -5,9 +5,9 @@
 
 Self-hosted TeamViewer replacement for remote access between Macs: an
 activity timeline, safe remote actions and live screen access over
-[Tailscale](https://tailscale.com). No cloud service; traffic is end-to-end
-encrypted, even when Tailscale has to relay it.
-Everything stays on the target Mac and is reached through an encrypted tunnel.
+[Tailscale](https://tailscale.com). No server of its own and no cloud storage:
+the timeline stays on the target Mac. Traffic is end-to-end encrypted, even
+when Tailscale has to relay it.
 
 > **Status: 0.2.1.** Phase 0 and A (activity timeline, managed mode, live
 > screen via Apple Screen Sharing) were accepted on a test Mac with 0.2.0.
@@ -16,13 +16,15 @@ Everything stays on the target Mac and is reached through an encrypted tunnel.
 
 The Python package is called `macscope` (the original prototype name); the
 project and repository are called `tidemark`. The dashboard UI and the detailed
-docs in [`docs/`](docs) are in German.
+docs in [`docs/`](docs) are in German, as are some installer options and
+messages.
 
 ## How it works
 
 - An **agent** runs in the logged-in user session on the target Mac. It records
   app launches, quits, activations, sleep and wake, screen lock / unlock, and
-  periods without user input (idle, default 5 minutes) into a local SQLite database and serves a dashboard on `127.0.0.1` only.
+  periods without user input (idle, default 5 minutes) into a local SQLite
+  database and serves a dashboard on `127.0.0.1` only.
 - The **viewer** opens that dashboard through an SSH tunnel over Tailscale.
   Access additionally requires a secret access token.
 - **Live screen (phase A):** the dashboard opens Apple's built-in Screen
@@ -38,9 +40,11 @@ docs in [`docs/`](docs) are in German.
 | Area | What it does |
 |---|---|
 | Timeline | GUI app launched / quit / activated, sleep / wake, screen lock / unlock, session changes; apps already running at agent start are marked as such, not as new launches |
+| Idle | Periods without mouse, keyboard or trackpad input (default 5 minutes) as `user.idle` / `user.active`; only the time since the last input is read, never the input itself |
+| Daily usage | Foreground time per app for a day or a week, first and last activity; idle, sleep, locked screen and paused recording do not count, gaps in the record are shown instead of estimated |
 | Running apps | Name, bundle ID, PID and launch time, refreshed every second |
 | Remote quit | Normal quit request for allow-listed apps (Firefox by default). "Request sent" and "app actually quit" are separate, logged states |
-| Live screen | Opens Apple Screen Sharing over Tailscale; every request and every actual connection (peer, duration) is logged in the timeline |
+| Live screen | Opens Apple Screen Sharing over Tailscale; every request and every TCP connection to Screen Sharing (peer, duration) is logged in the timeline |
 | Remote access tools | Launching or installing a known remote access tool (AnyDesk, TeamViewer, RustDesk, ScreenConnect, Splashtop, …) is recorded as a highlighted `security.remote_tool` event; the dashboard warns while one is running |
 | New apps | Every new `.app` in `/Applications` or `~/Applications` is recorded as `app.installed`; apps present on first start are learned, not reported |
 | Search | By app / bundle ID and event type, paging into older entries |
@@ -62,9 +66,13 @@ is **not** a complete process audit and only sees the logged-in GUI session.
 
 ## Installation
 
+Install from a release tag; `develop`, the default branch, holds unreleased
+work. Replace `v0.2.1` with the [latest tag](https://github.com/rene404/tidemark/tags)
+(see the [changelog](CHANGELOG.md)).
+
 ```bash
-git clone https://github.com/rene404/tidemark.git
-cd tidemark
+git clone -b v0.2.1 https://github.com/rene404/tidemark.git ~/tidemark-0.2.1
+cd ~/tidemark-0.2.1
 ```
 
 ### Recommended: managed mode
@@ -96,6 +104,15 @@ Check the status:
 ```bash
 "/Library/Application Support/MacScope/venv/bin/macscope" diagnose   # "mode": "verwaltet für USER"
 ```
+
+### Updating
+
+Clone the new release tag and run the same `install` command again. The
+installer replaces the program files, the agent, the watchdog and the recorder
+in one step and keeps the timeline and the access token. Settings come only
+from the new command line: repeat every option you used before (`--allow-app`,
+`--viewer-host`, …), otherwise its default applies. Check the result with
+`diagnose` and in the dashboard.
 
 ### Alternative: single user, unmanaged
 
@@ -141,6 +158,10 @@ Use the same port in the SSH tunnel (`-L 127.0.0.1:8766:127.0.0.1:8766`).
 If port 8765 is taken locally, use e.g. `-L 127.0.0.1:8766:127.0.0.1:8765` and
 open port 8766. Verify the SSH host key on first connect; never disable host
 key checking. The tunnel uses the regular macOS SSH service, not Tailscale SSH.
+
+**Several target Macs:** give each Mac its own local port on the viewer
+(e.g. `8767` and `8768`, both forwarding to `127.0.0.1:8765` on their Mac) and
+open each dashboard in its own tab. Every Mac has its own access token.
 
 **Live screen:** enable System Settings → General → Sharing → **Screen
 Sharing** on the target Mac (admin). The dashboard then shows "Bereit" and a
@@ -188,6 +209,7 @@ Recommended steps:
    ```
 
    Then open the tunnel with `-i ~/.ssh/tidemark_tunnel -o IdentitiesOnly=yes`.
+   If the agent uses another `--port`, change `permitopen` to match.
    `ssh -N` opens no session, so the forced command never runs for the tunnel
    but blocks any shell or command. Protect the remaining maintenance key with
    a passphrase (`ssh-keygen -p`, `ssh-add --apple-use-keychain`).
