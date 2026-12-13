@@ -5,6 +5,10 @@ Agent-Start ``app.observed`` mit ``details.frontmost``), solange nichts dagegen 
 Ruhezustand, gesperrter Bildschirm, anderes Konto in der Sitzung, Leerlauf (ab
 ``details.since``), pausierte Aufzeichnung oder nicht laufender Agent.
 
+Ein Leerlauf endet mit ``user.active`` oder mit jedem Wechsel von Ruhezustand, Sperre,
+Sitzung und Pause: Der Agent setzt seine Leerlauf-Erkennung dabei zurück, ohne
+``user.active`` zu melden (``IdleWatcher.reset``).
+
 Lücken (Zeit, über die nichts bekannt ist) werden ausgewiesen statt geschätzt:
 
 - ``stopped``: zwischen ``agent.stopped`` und dem nächsten ``agent.started``;
@@ -30,6 +34,12 @@ KINDS = (
 )
 _BLOCK = {"system.sleep": "sleep", "session.inactive": "session", "screen.locked": "lock"}
 _UNBLOCK = {"system.wake": "sleep", "session.active": "session", "screen.unlocked": "lock"}
+
+
+def _details(event):
+    """Nur Dictionaries; Altdaten mit anderem ``details`` werden wie leere Details gelesen."""
+    details = event.get("details")
+    return details if isinstance(details, dict) else {}
 
 
 def _key(event):
@@ -79,7 +89,7 @@ class _Timeline:
             self.gap = None
 
     def feed(self, event):
-        at, kind, details = event["timestamp"], event["kind"], event.get("details") or {}
+        at, kind, details = event["timestamp"], event["kind"], _details(event)
         if kind == "agent.started":
             if self.gap is not None:
                 self.end_gap(at)
@@ -95,10 +105,11 @@ class _Timeline:
             self.start_gap("stopped", at)
         elif kind == "recording.paused":
             self.close(at)
+            self.blocked.discard("idle")
             self.blocked.add("paused")
             self.start_gap("paused", at)
         elif kind == "recording.resumed":
-            self.blocked.discard("paused")
+            self.blocked -= {"paused", "idle"}
             self.end_gap(at)
             self.reopen(at)
         elif kind in ("app.activated", "app.observed"):
@@ -115,9 +126,10 @@ class _Timeline:
                 self.active = None
         elif kind in _BLOCK:
             self.close(at)
+            self.blocked.discard("idle")
             self.blocked.add(_BLOCK[kind])
         elif kind in _UNBLOCK:
-            self.blocked.discard(_UNBLOCK[kind])
+            self.blocked -= {_UNBLOCK[kind], "idle"}
             self.reopen(at)
         elif kind == "user.idle":
             since = details.get("since")

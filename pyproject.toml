@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "macscope-local"
-version = "0.2.0"
+version = "0.2.1"
 description = "Local macOS application timeline and SSH-accessible controls"
 requires-python = ">=3.11,<3.15"
 dependencies = [

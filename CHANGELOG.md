@@ -3,6 +3,35 @@
 All notable changes to tidemark. Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
 
+## [0.2.1] — 2026-12-13
+
+Bug fixes from a code review, before rolling out to further Macs. Update both
+agent and recorder (re-run the installer); the summary fix also applies to
+events recorded with 0.2.0.
+
+### Fixed
+- Daily summary: idle no longer blocks counting after screen lock, sleep, a
+  session switch or a recording pause. The agent resets idle detection on these
+  transitions without reporting `user.active`; the summary now ends idle there
+  too (also for events already stored).
+- Daily summary: events whose `details` is not an object are read as empty
+  details instead of aborting the summary.
+- Recorder: rejects events whose `details` is not an object or whose `app` is
+  malformed, unknown command statuses and invalid status transitions
+  (finished commands can no longer change). The agent omits `details` instead
+  of sending `null`; `null` is still accepted from older agents. A buffered
+  event the recorder rejects is dropped with a warning instead of blocking the
+  buffer.
+
+### Documentation
+- README: hardening section (transport encryption overview, SSH without
+  password login, tunnel-only key, Screen Sharing without VNC password,
+  Tailscale ACL / Tailnet Lock, viewer Mac).
+- Code signing / roadmap: persistent content capture entitlement for VNC apps
+  as an option for phase B.
+- Validation protocol points to the CI as current evidence; roadmap shows the
+  0.2.0 acceptance.
+
 ## [0.2.0] — 2026-12-04
 
 First release intended to replace TeamViewer (phase 0 + A). Accepted on real

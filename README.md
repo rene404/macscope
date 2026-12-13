@@ -5,12 +5,14 @@
 
 Self-hosted TeamViewer replacement for remote access between Macs: an
 activity timeline, safe remote actions and live screen access over
-[Tailscale](https://tailscale.com). No cloud service, no third-party relay.
+[Tailscale](https://tailscale.com). No cloud service; traffic is end-to-end
+encrypted, even when Tailscale has to relay it.
 Everything stays on the target Mac and is reached through an encrypted tunnel.
 
-> **Status: 0.2 in preparation.** Unit, HTTP and browser tests run in CI, but
-> the native macOS parts (AppKit events, LaunchAgents, managed mode) have **not
-> yet been accepted on real hardware**. See [Roadmap](#roadmap).
+> **Status: 0.2.1.** Phase 0 and A (activity timeline, managed mode, live
+> screen via Apple Screen Sharing) were accepted on a test Mac with 0.2.0.
+> Unit, HTTP and browser tests run in CI. See [Roadmap](#roadmap) and the
+> [changelog](CHANGELOG.md).
 
 The Python package is called `macscope` (the original prototype name); the
 project and repository are called `tidemark`. The dashboard UI and the detailed
@@ -165,6 +167,75 @@ Sharing** on the target Mac (admin). The dashboard then shows "Bereit" and a
 button that opens Apple's Screen Sharing app; choose observe or control there.
 Screen Sharing also works before anyone logs in, the dashboard does not.
 
+### Hardening
+
+The dashboard is only reachable through the tunnel, so the remaining attack
+surface is the SSH and Screen Sharing services themselves and the credentials
+that open them.
+
+| Layer | Encryption | Notes |
+|---|---|---|
+| Tailscale | WireGuard (Curve25519, ChaCha20-Poly1305), end-to-end | Coordination and relay servers see metadata only, never content |
+| SSH tunnel | SSH, inside Tailscale | Verify the host key on first connect |
+| Dashboard HTTP / WebSocket | none of its own | Bound to `127.0.0.1`; plaintext never leaves the machine |
+| Screen Sharing | Apple's own, inside Tailscale | Connect via the Tailscale name only |
+
+Recommended steps:
+
+1. **Disable SSH password login.** SSH and Screen Sharing listen on all
+   interfaces, including the local network. On the target Mac:
+
+   ```bash
+   sudo tee /etc/ssh/sshd_config.d/000-tidemark.conf >/dev/null <<'EOF'
+   PasswordAuthentication no
+   KbdInteractiveAuthentication no
+   PermitRootLogin no
+   AllowUsers ADMIN
+   EOF
+   sudo sshd -t && sudo sshd -T | grep -Ei 'passwordauth|kbdinteractive|permitroot|allowusers'
+   ```
+
+   Keep an existing session open and test a new login before closing it;
+   `ssh -o PubkeyAuthentication=no ADMIN@TARGET-MAC` must be refused.
+
+2. **Use a tunnel-only key.** A normal key opens a full shell. Create a
+   separate key on the viewer and allow it nothing but the forward to the
+   dashboard port:
+
+   ```bash
+   ssh-keygen -t ed25519 -f ~/.ssh/tidemark_tunnel -C tidemark-tunnel
+   ssh ADMIN@TARGET-MAC "echo 'restrict,port-forwarding,permitopen=\"127.0.0.1:8765\",command=\"/usr/bin/false\" $(cat ~/.ssh/tidemark_tunnel.pub)' >> ~/.ssh/authorized_keys"
+   ```
+
+   Then open the tunnel with `-i ~/.ssh/tidemark_tunnel -o IdentitiesOnly=yes`.
+   `ssh -N` opens no session, so the forced command never runs for the tunnel
+   but blocks any shell or command. Protect the remaining maintenance key with
+   a passphrase (`ssh-keygen -p`, `ssh-add --apple-use-keychain`).
+
+3. **Screen Sharing:** allow only the admin account and switch off
+   "VNC viewers may control screen with password" (legacy VNC password: at
+   most 8 characters, weak encryption).
+
+4. **Tailscale:** enable two-factor authentication at the identity provider,
+   restrict the tailnet with an ACL so that only the viewer may reach the
+   target Macs on ports 22 and 5900, and consider
+   [Tailnet Lock](https://tailscale.com/kb/1226/tailnet-lock) so new devices
+   need approval from a trusted one. Example ACL (tags assigned in the admin
+   console):
+
+   ```json
+   {
+     "tagOwners": { "tag:viewer": ["autogroup:admin"], "tag:target": ["autogroup:admin"] },
+     "acls": [
+       { "action": "accept", "src": ["tag:viewer"], "dst": ["tag:target:22,5900"] }
+     ]
+   }
+   ```
+
+5. **Viewer Mac:** FileVault, automatic updates and screen lock. While a
+   tunnel is open, any local process on the viewer can reach the forwarded
+   port; the access token still protects the dashboard.
+
 ## Remote quit
 
 The dashboard sends a normal quit request (`NSRunningApplication.terminate()`),
@@ -272,15 +343,17 @@ releases go to `main`.
 
 | Phase | Content | State |
 |---|---|---|
-| 0 · Foundation | Tailscale, standard account, managed mode, root watchdog | built, hardware acceptance pending |
-| A · Live screen via Apple | Viewer seam, Apple Screen Sharing over Tailscale | built, hardware acceptance pending. After this, TeamViewer can go |
+| 0 · Foundation | Tailscale, standard account, managed mode, root watchdog | released in 0.2.0, accepted on a test Mac |
+| A · Live screen via Apple | Viewer seam, Apple Screen Sharing over Tailscale | released in 0.2.0, accepted on a test Mac. TeamViewer can go |
 | B1 · Own screen stream | Swift module (ScreenCaptureKit) behind the same seam, view only | stream relay and in-dashboard viewer built and tested with a demo source (`--demo`); Swift source open: depends on the [CaptureProbe](tools/capture-probe/README.md) results and [code signing](docs/CODE-SIGNATUR.md) |
 | B2 · Own remote control | Mouse / keyboard via CGEvent | open |
 | B3 · Polish | H.264, latency; decide whether Apple Screen Sharing can be switched off | open |
 
 Known risk for phase B: since macOS 15, apps that record the screen trigger a
-roughly monthly re-approval prompt that cannot be avoided without MDM. Apple's
-own Screen Sharing is not affected. Details in [docs/CODE-SIGNATUR.md](docs/CODE-SIGNATUR.md).
+roughly monthly re-approval prompt. MDM can suppress it; Apple also offers a
+persistent content capture entitlement for VNC apps that requires Apple's
+approval, and whether it applies to tidemark is still open. Apple's own Screen
+Sharing is not affected. Details in [docs/CODE-SIGNATUR.md](docs/CODE-SIGNATUR.md).
 
 ## References
 
