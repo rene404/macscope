@@ -54,7 +54,7 @@ Im verwalteten Modus:
 Voraussetzung: Python 3.13 von python.org (wird für die root-eigene Umgebung benutzt).
 
 ```bash
-git clone https://github.com/rene404/tidemark.git && cd tidemark
+git clone https://github.com/rene404/macscope.git && cd macscope
 sudo bash install-managed.command install --user BENUTZER
 ```
 
