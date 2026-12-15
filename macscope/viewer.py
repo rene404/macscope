@@ -115,7 +115,7 @@ def duration_text(seconds):
 
 class AppleBackend:
     """Phase A: Apple-Bildschirmfreigabe. Ansehen/Steuern wählt man in Apples App,
-    tidemark kann den Modus daher nur protokollieren, nicht erzwingen."""
+    MacScope kann den Modus daher nur protokollieren, nicht erzwingen."""
 
     name = "apple"
 

@@ -16,7 +16,7 @@ Tunnel bleiben dabei gleich.
 Bisher hieß es, die Naht sei „Bild holen / Eingabe senden“. In Phase A läuft
 aber **weder Bild noch Eingabe durch unseren Code**. Apples Bildschirmfreigabe
 bringt Server (Ziel-Mac) und Client (Bildschirmfreigabe-App auf dem Laptop)
-selbst mit. Wollte man Apples Bild in Phase A durch tidemark leiten, bräuchte
+selbst mit. Wollte man Apples Bild in Phase A durch MacScope leiten, bräuchte
 man einen eigenen VNC-Client mit Apples Anmeldeverfahren in Python. Das ist viel
 Arbeit und Risiko, bringt aber keinen Nutzen, denn er würde in B ohnehin
 wieder ersetzt.
@@ -100,7 +100,7 @@ im Verlauf nachvollziehbar, **wann jemand zugesehen oder gesteuert hat**.
 ### Phase A: AppleBackend
 
 - `capabilities`: `kind = external`, `modes_enforced = false` (Ansehen/Steuern wählt man
-  in Apples App, tidemark kann das nicht erzwingen), `pre_login = true`.
+  in Apples App, MacScope kann das nicht erzwingen), `pre_login = true`.
   `available` prüft, ob die Bildschirmfreigabe läuft (TCP-Verbindung auf
   `127.0.0.1:5900` möglich, Ergebnis 30 s zwischengespeichert). Wenn nicht, gibt es
   einen Hinweis im Dashboard: „Bildschirmfreigabe ist aus“.

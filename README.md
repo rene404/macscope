@@ -1,6 +1,6 @@
-# tidemark
+# MacScope
 
-[![CI](https://github.com/rene404/tidemark/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/rene404/tidemark/actions/workflows/ci.yml)
+[![CI](https://github.com/rene404/macscope/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/rene404/macscope/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 Self-hosted TeamViewer replacement for remote access between Macs: an
@@ -14,8 +14,8 @@ when Tailscale has to relay it.
 > Unit, HTTP and browser tests run in CI. See [Roadmap](#roadmap) and the
 > [changelog](CHANGELOG.md).
 
-The Python package is called `macscope` (the original prototype name); the
-project and repository are called `tidemark`. The dashboard UI and the detailed
+The project, repository and Python package are called `macscope` (the project
+was called `tidemark` until 2026-12-15). The dashboard UI and the detailed
 docs in [`docs/`](docs) are in German, as are some installer options and
 messages.
 
@@ -67,12 +67,12 @@ is **not** a complete process audit and only sees the logged-in GUI session.
 ## Installation
 
 Install from a release tag; `develop`, the default branch, holds unreleased
-work. Replace `v0.2.1` with the [latest tag](https://github.com/rene404/tidemark/tags)
+work. Replace `v0.2.1` with the [latest tag](https://github.com/rene404/macscope/tags)
 (see the [changelog](CHANGELOG.md)).
 
 ```bash
-git clone -b v0.2.1 https://github.com/rene404/tidemark.git ~/tidemark-0.2.1
-cd ~/tidemark-0.2.1
+git clone -b v0.2.1 https://github.com/rene404/macscope.git ~/macscope-0.2.1
+cd ~/macscope-0.2.1
 ```
 
 ### Recommended: managed mode
@@ -354,7 +354,7 @@ releases go to `main`.
 Known risk for phase B: since macOS 15, apps that record the screen trigger a
 roughly monthly re-approval prompt. MDM can suppress it; Apple also offers a
 persistent content capture entitlement for VNC apps that requires Apple's
-approval, and whether it applies to tidemark is still open. Apple's own Screen
+approval, and whether it applies to MacScope is still open. Apple's own Screen
 Sharing is not affected. Details in [docs/CODE-SIGNATUR.md](docs/CODE-SIGNATUR.md).
 
 ## References

@@ -1,7 +1,15 @@
 # Changelog
 
-All notable changes to tidemark. Versions follow [Semantic Versioning](https://semver.org/);
+All notable changes to MacScope (called tidemark until 0.2.1). Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
+
+## [Unreleased]
+
+### Changed
+- Project and GitHub repository renamed from `tidemark` to `macscope`
+  (github.com/rene404/macscope; old URLs redirect). Names already used on
+  installed Macs (SSH tunnel key, sshd drop-in, capture-probe bundle ID and
+  log files) are unchanged for now.
 
 ## [0.2.1] — 2026-12-13
 
@@ -35,10 +43,10 @@ events recorded with 0.2.0.
 ## [0.2.0] — 2026-12-04
 
 First release intended to replace TeamViewer (phase 0 + A). Accepted on real
-hardware: phase 0 ([#7](https://github.com/rene404/tidemark/issues/7)),
-managed mode ([#8](https://github.com/rene404/tidemark/issues/8), [docs](docs/VERWALTETER-MODUS.md)),
-phase A ([#9](https://github.com/rene404/tidemark/issues/9), [docs](docs/VIEWER-NAHT.md)),
-pinned dependencies ([#10](https://github.com/rene404/tidemark/issues/10)).
+hardware: phase 0 ([#7](https://github.com/rene404/macscope/issues/7)),
+managed mode ([#8](https://github.com/rene404/macscope/issues/8), [docs](docs/VERWALTETER-MODUS.md)),
+phase A ([#9](https://github.com/rene404/macscope/issues/9), [docs](docs/VIEWER-NAHT.md)),
+pinned dependencies ([#10](https://github.com/rene404/macscope/issues/10)).
 
 ### Added
 - **Managed mode**: root-owned `managed.json` with ownership/permission checks
@@ -81,7 +89,7 @@ pinned dependencies ([#10](https://github.com/rene404/tidemark/issues/10)).
   `~/Applications` are recorded as `app.installed`, including apps added while
   the agent was not running. Nothing is blocked or removed.
 - Dashboard headline shows the device name.
-- **Daily usage summary** ([#34](https://github.com/rene404/tidemark/issues/34)):
+- **Daily usage summary** ([#34](https://github.com/rene404/macscope/issues/34)):
   foreground time per app per day from stored events, cut at idle, sleep,
   screen lock, other accounts and paused recording; gaps (agent stopped,
   unclean restart, paused) are shown instead of estimated. Dashboard panel
