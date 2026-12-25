@@ -169,6 +169,7 @@ class InstallOrderTests(unittest.TestCase):
                                      viewer_host=None, idle_minutes=5, remote_tool=None)
         with contextlib.ExitStack() as stack:
             for target, name, value in (
+                    (setup.backups, "exclude", lambda path: self.calls.append(("exclude", path))),
                     (setup.managed, "SYSTEM_DIRECTORY", self.root / "system"),
                     (setup, "APP", self.root / "system" / "app"),
                     (setup.pwd, "getpwnam", lambda _name: account),
@@ -185,6 +186,7 @@ class InstallOrderTests(unittest.TestCase):
     def test_watchdog_is_paused_while_services_are_replaced(self):
         self.managed_install()
         self.assertEqual(self.calls, [
+            ("exclude", Path("/Library/Application Support/MacScope-Data")),
             ("bootout", "system/local.macscope.watchdog"), ("load", "local.macscope.recorder"),
             ("load", "local.macscope.managed-agent"), ("load", "local.macscope.watchdog")])
 

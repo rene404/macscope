@@ -43,6 +43,9 @@ Im verwalteten Modus:
   nach; das Dashboard meldet solange `503`. Beim Start wartet der Agent bis zu 30 s
   auf den Dienst, sonst beendet er sich mit 75 und launchd versucht es erneut. Der
   Wächter lädt den Dienst nach, falls er entladen wurde.
+- **Time Machine:** Der Installer schließt `MacScope-Data` bei jeder Installation und
+  jedem Update aus. Prüfen mit `sudo … macscope diagnose` (`time_machine`); ohne `sudo`
+  steht dort „unbekannt“. Ältere Backups bleiben unverändert.
 - Im Benutzerordner bleiben nur `agent.lock`, `logs/` und `heartbeat`.
 - **Lebenszeichen:** Ist es älter als 120 s, und zwar bei **zwei Prüfungen in Folge**,
   setzt der Wächter einen angehaltenen Prozess fort (`SIGCONT`) und startet den
