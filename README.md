@@ -44,7 +44,7 @@ messages.
 | Daily usage | Foreground time per app for a day or a week, first and last activity; idle, sleep, locked screen and paused recording do not count, gaps in the record are shown instead of estimated |
 | Running apps | Name, bundle ID, PID and launch time, refreshed every second |
 | Remote quit | Normal quit request for allow-listed apps (Firefox by default). "Request sent" and "app actually quit" are separate, logged states |
-| Live screen | Opens Apple Screen Sharing over Tailscale; every request and every TCP connection to Screen Sharing (peer, duration) is logged in the timeline |
+| Live screen | Opens Apple Screen Sharing over Tailscale; every request and every TCP connection to Screen Sharing (peer, duration) is logged in the timeline ("TCP-Verbindung zur Bildschirmfreigabe"). A connection does not prove a successful login |
 | Remote access tools | Launching or installing a known remote access tool (AnyDesk, TeamViewer, RustDesk, ScreenConnect, Splashtop, …) is recorded as a highlighted `security.remote_tool` event; the dashboard warns while one is running |
 | New apps | Every new `.app` in `/Applications` or `~/Applications` is recorded as `app.installed`; apps present on first start are learned, not reported |
 | Search | By app / bundle ID and event type, paging into older entries |

@@ -55,6 +55,9 @@ def main():
                 store.event("app.activated", {"name":f"Testapp {index:03d}", "bundle_id":"local.test", "pid":5500})
             payload = '<img src=x onerror="window.injected=true">'
             store.event("app.activated", {"name":payload, "bundle_id":"local.test", "pid":5501})
+            # Apple: nur die TCP-Verbindung ist belegt, keine Anmeldung (#50).
+            for kind in ("viewer.opened", "viewer.closed"):
+                store.event(kind, details={"backend":"apple", "peer":"100.64.0.7"})
             with sync_playwright() as engine:
                 binary = os.environ.get("MACSCOPE_CHROMIUM")
                 options = {"headless":True, "args":["--no-sandbox"]}
@@ -83,6 +86,8 @@ def main():
                 assert page.evaluate("sessionStorage.length") == 0
                 assert page.locator("#events").inner_text().find(payload) >= 0
                 assert page.evaluate("window.injected === undefined")
+                page.locator("#events").get_by_text("TCP-Verbindung zur Bildschirmfreigabe", exact=True).first.wait_for()
+                page.locator("#events").get_by_text("TCP-Verbindung zur Bildschirmfreigabe beendet", exact=True).first.wait_for()
                 # Nutzung: Tagesansicht beim Verbinden, Woche mit 7 Tagen, Tag anklicken öffnet ihn
                 page.wait_for_function("document.querySelector('#usageTitle').textContent === 'Heute'")
                 page.wait_for_function("document.querySelectorAll('#usageApps li').length > 0")
