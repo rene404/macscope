@@ -11,6 +11,11 @@ releases are tagged on `main` (gitflow).
   installed Macs (SSH tunnel key, sshd drop-in, capture-probe bundle ID and
   log files) are unchanged for now.
 
+### Fixed
+- Installer and autostart: an update no longer fails with `Bootstrap failed: 5`
+  and leaves the agent stopped. The installers now wait until launchd has
+  unloaded the old service, and retry if loading the new one fails.
+
 ## [0.2.1] — 2026-12-13
 
 Bug fixes from a code review, before rolling out to further Macs. Update both
