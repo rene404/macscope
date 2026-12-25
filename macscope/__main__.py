@@ -14,7 +14,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import idle, remotetools
+from . import backups, idle, remotetools
 from . import managed as managed_config
 from . import viewer
 from .service import Service
@@ -69,11 +69,13 @@ def main():
                         help="Minuten ohne Eingabe, ab denen Leerlauf protokolliert wird (1–240)")
     args = parser.parse_args()
     if args.command == "diagnose":
+        directory = args.data_dir or Path.home() / backups.USER_DIRECTORY
         try:
             config = managed_config.load()
             mode = f"verwaltet für {config.target_user}" if config else "unverwaltet"
             recorder = None
             if config:
+                directory = managed_config.DATA_DIRECTORY
                 try:
                     RemoteStore(timeout=2).wait(0)
                     recorder = "erreichbar"
@@ -81,9 +83,12 @@ def main():
                     recorder = "NICHT erreichbar"
         except managed_config.ManagedConfigError as error:
             mode, recorder = f"FEHLER: {error}", None
+            directory = managed_config.DATA_DIRECTORY
         print(json.dumps({"system": platform.system(), "macos": platform.mac_ver()[0],
                           "architecture": platform.machine(), "python": platform.python_version(),
-                          "mode": mode, **({"recorder": recorder} if recorder else {})},
+                          "mode": mode, **({"recorder": recorder} if recorder else {}),
+                          "time_machine": {"excluded": "ausgeschlossen", "included": "NICHT ausgeschlossen"}.get(
+                              backups.state(directory), "unbekannt (verwaltet: mit sudo prüfen)")},
                          indent=2, ensure_ascii=False))
         return
     if not 1024 <= args.port <= 65535 or not 1 <= args.retention_days <= 3650:

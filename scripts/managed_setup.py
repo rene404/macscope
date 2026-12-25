@@ -19,7 +19,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from macscope import launchd, managed  # noqa: E402
+from macscope import backups, launchd, managed  # noqa: E402
 
 APP = managed.SYSTEM_DIRECTORY / "app"
 VENV = managed.SYSTEM_DIRECTORY / "venv"
@@ -126,6 +126,7 @@ def install(args):
     write_root_file(managed.AGENT_PLIST, managed.agent_plist(PYTHON))
     write_root_file(managed.WATCHDOG_PLIST, managed.watchdog_plist(PYTHON))
     write_root_file(managed.NEWSYSLOG_CONF, managed.newsyslog_conf().encode())
+    backups.exclude(managed.DATA_DIRECTORY)
     # Der Wächter pausiert, sonst lädt er den Agenten mitten im Austausch wieder.
     launchctl("bootout", f"system/{managed.WATCHDOG_LABEL}")
     try:
@@ -140,7 +141,9 @@ def install(args):
         load_service("system", managed.WATCHDOG_LABEL, managed.WATCHDOG_PLIST)
     old_data = managed.user_data_directory(account.pw_dir) / "timeline.sqlite3"
     if old_data.exists():
-        print(f"Hinweis: Alter Verlauf aus dem unverwalteten Betrieb bleibt unverändert in {old_data.parent}.")
+        print(f"Hinweis: Alter Verlauf aus dem unverwalteten Betrieb bleibt unverändert in {old_data.parent}. "
+              "Er ist nicht automatisch aus Time Machine ausgeschlossen. Löschen, wenn nicht mehr gebraucht, "
+              f'oder als {args.user}: tmutil addexclusion "{old_data.parent}"')
     print(f"Verwalteter Modus eingerichtet. Verlauf: {managed.DATA_DIRECTORY} (nur root).")
     print(f"Protokolle: {managed.WATCHDOG_LOG}, {managed.RECORDER_LOG}")
 

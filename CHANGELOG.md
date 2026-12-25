@@ -5,6 +5,12 @@ releases are tagged on `main` (gitflow).
 
 ## [Unreleased]
 
+### Added
+- Both installers exclude the data directory (timeline and access token) from
+  Time Machine on every install and update; if that fails, the installation
+  continues with a hint. `diagnose` reports the state. Existing backups are not
+  changed.
+
 ### Changed
 - Project and GitHub repository renamed from `tidemark` to `macscope`
   (github.com/rene404/macscope; old URLs redirect). Names already used on

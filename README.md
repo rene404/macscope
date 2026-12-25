@@ -286,6 +286,10 @@ the values come from `/Library/Application Support/MacScope/managed.json`.
 - The database is **not encrypted at application level**. Enable FileVault on
   both Macs. The HTTP connection never leaves the machine; SSH protects the
   transport between the Macs. The viewer keeps no copy of the database.
+- Both installers exclude the data directory from Time Machine (repeated on every
+  update), so the timeline and the access token do not end up on a backup disk.
+  Backups made before that still contain them. `diagnose` shows the state as
+  `time_machine`; in managed mode run it with `sudo`.
 - Expired events are deleted logically; old database pages are not securely wiped.
 - In managed mode the watched user cannot read, change or delete the stored
   timeline. The agent can only append events and read them back through the
