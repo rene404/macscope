@@ -19,7 +19,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from macscope import managed  # noqa: E402
+from macscope import launchd, managed  # noqa: E402
 
 APP = managed.SYSTEM_DIRECTORY / "app"
 VENV = managed.SYSTEM_DIRECTORY / "venv"
@@ -27,11 +27,14 @@ PYTHON = VENV / "bin" / "python"
 OLD_LABEL = "local.macscope.agent"
 
 
-def launchctl(*args, check=False):
-    result = subprocess.run(["/bin/launchctl", *args], capture_output=True, text=True)
-    if check and result.returncode != 0:
-        raise SystemExit(f"launchctl {' '.join(args)} fehlgeschlagen: {result.stderr.strip()}")
-    return result
+launchctl = launchd.launchctl
+
+
+def load_service(domain, label, plist, reload=launchd.reload):
+    result = reload(domain, label, plist)
+    if result.returncode != 0:
+        raise SystemExit(f"{label} nicht geladen: {(result.stderr or '').strip()}\n"
+                         "Bitte denselben Installationsbefehl noch einmal ausführen.")
 
 
 def is_admin(user):
@@ -123,17 +126,18 @@ def install(args):
     write_root_file(managed.AGENT_PLIST, managed.agent_plist(PYTHON))
     write_root_file(managed.WATCHDOG_PLIST, managed.watchdog_plist(PYTHON))
     write_root_file(managed.NEWSYSLOG_CONF, managed.newsyslog_conf().encode())
-    # Erst den Aufzeichnungsdienst, damit der Agent ihn beim Start erreicht.
-    launchctl("bootout", f"system/{managed.RECORDER_LABEL}")
-    launchctl("bootstrap", "system", str(managed.RECORDER_PLIST), check=True)
+    # Der Wächter pausiert, sonst lädt er den Agenten mitten im Austausch wieder.
     launchctl("bootout", f"system/{managed.WATCHDOG_LABEL}")
-    launchctl("bootstrap", "system", str(managed.WATCHDOG_PLIST), check=True)
-    if logged_in(account.pw_uid):
-        launchctl("bootout", f"gui/{account.pw_uid}/{managed.AGENT_LABEL}")
-        launchctl("bootstrap", f"gui/{account.pw_uid}", str(managed.AGENT_PLIST), check=True)
-        print(f"Agent in der laufenden Sitzung von {args.user} gestartet.")
-    else:
-        print(f"Agent startet bei der nächsten Anmeldung von {args.user}.")
+    try:
+        # Erst den Aufzeichnungsdienst, damit der Agent ihn beim Start erreicht.
+        load_service("system", managed.RECORDER_LABEL, managed.RECORDER_PLIST)
+        if logged_in(account.pw_uid):
+            load_service(f"gui/{account.pw_uid}", managed.AGENT_LABEL, managed.AGENT_PLIST)
+            print(f"Agent in der laufenden Sitzung von {args.user} gestartet.")
+        else:
+            print(f"Agent startet bei der nächsten Anmeldung von {args.user}.")
+    finally:
+        load_service("system", managed.WATCHDOG_LABEL, managed.WATCHDOG_PLIST)
     old_data = managed.user_data_directory(account.pw_dir) / "timeline.sqlite3"
     if old_data.exists():
         print(f"Hinweis: Alter Verlauf aus dem unverwalteten Betrieb bleibt unverändert in {old_data.parent}.")
