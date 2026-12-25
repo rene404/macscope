@@ -14,7 +14,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import backups, idle, remotetools
+from . import backups, filevault, idle, remotetools
 from . import managed as managed_config
 from . import viewer
 from .service import Service
@@ -88,7 +88,8 @@ def main():
                           "architecture": platform.machine(), "python": platform.python_version(),
                           "mode": mode, **({"recorder": recorder} if recorder else {}),
                           "time_machine": {"excluded": "ausgeschlossen", "included": "NICHT ausgeschlossen"}.get(
-                              backups.state(directory), "unbekannt (verwaltet: mit sudo prüfen)")},
+                              backups.state(directory), "unbekannt (verwaltet: mit sudo prüfen)"),
+                          "filevault": {"on": "an", "off": "AUS"}.get(filevault.read(), "unbekannt")},
                          indent=2, ensure_ascii=False))
         return
     if not 1024 <= args.port <= 65535 or not 1 <= args.retention_days <= 3650:
@@ -173,11 +174,16 @@ def main():
     allowed = set(managed.allow_apps) if managed else {"org.mozilla.firefox", *args.allow_app}
     backend = viewer.DemoBackend() if args.demo else viewer.AppleBackend(args.viewer_host)
     heartbeat = directory / managed_config.HEARTBEAT_NAME if managed else None
+    # Die Demo zeigt keine echten Systemdaten.
+    disk = None if args.demo else filevault.Monitor()
     service = Service(store, allowed_bundles=allowed, demo=args.demo, managed=bool(managed), viewer=backend,
                       heartbeat_path=heartbeat, heartbeat_interval=managed_config.HEARTBEAT_INTERVAL,
-                      idle_minutes=args.idle_minutes, remote_tools=remotetools.RemoteTools(args.remote_tool))
+                      idle_minutes=args.idle_minutes, remote_tools=remotetools.RemoteTools(args.remote_tool),
+                      filevault=(lambda: disk.state) if disk else None)
     server = None
     try:
+        if disk:
+            disk.start()
         server = make_server(service, token, args.port)
         thread = threading.Thread(target=server.serve_forever, name="macscope-http", daemon=True)
         thread.start()
@@ -188,6 +194,8 @@ def main():
         report_startup_error(startup_error_message(error, args.port))
         raise SystemExit(1) from error
     finally:
+        if disk:
+            disk.stop()
         if server:
             server.shutdown()
             server.server_close()

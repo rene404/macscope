@@ -38,6 +38,7 @@ Bibliotheken oder Dienste.
 | `macscope/web/` | Anmeldung, Zeitleiste, Suchfilter, App-Liste, Beenden-Dialog |
 | `macscope/demo.py` | Ausdrückliche Simulation, keine echte OS-Aktion |
 | `macscope/backups.py` | Datenordner aus Time Machine ausschließen, Status für `diagnose` |
+| `macscope/filevault.py` | FileVault-Status in eigenem Thread |
 | `macscope/launchd.py` | launchd-Dienst beim Update sicher ersetzen (Installer) |
 | `macscope/viewer.py` | Viewer-Naht Schicht 1: Live-Bild-Backends (Phase A: Apple-Bildschirmfreigabe) |
 | `macscope/managed.py`, `macscope/watchdog.py` | Verwalteter Modus und root-Wächter |

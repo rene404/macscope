@@ -98,6 +98,15 @@ def main():
                 page.wait_for_function("document.querySelector('#usageDay').getAttribute('aria-pressed') === 'true'")
                 assert page.locator("#usageDays").is_hidden()
                 assert page.locator("#usageTitle").inner_text() not in ("Heute", "Gestern")
+                # FileVault: „unknown“ (Demo) warnt nicht, „off“ schon
+                assert page.locator("#filevault").is_hidden()
+                def without_filevault(route):
+                    response = route.fetch()
+                    route.fulfill(response=response, json={**response.json(), "filevault":"off"})
+                page.route("**/api/status", without_filevault)
+                page.locator("#filevault").wait_for(state="visible", timeout=15000)
+                page.unroute("**/api/status")
+                page.locator("#filevault").wait_for(state="hidden", timeout=15000)
                 # Live-Bild (Viewer-Naht, Demo-Backend)
                 page.wait_for_function("document.querySelector('#viewerState').textContent === 'Bereit'")
                 assert page.locator("#viewerReason").is_hidden()

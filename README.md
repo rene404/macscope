@@ -284,7 +284,8 @@ the values come from `/Library/Application Support/MacScope/managed.json`.
 ```
 
 - The database is **not encrypted at application level**. Enable FileVault on
-  both Macs. The HTTP connection never leaves the machine; SSH protects the
+  both Macs: `diagnose` shows its state, and the dashboard warns while it is off
+  on the target Mac. The HTTP connection never leaves the machine; SSH protects the
   transport between the Macs. The viewer keeps no copy of the database.
 - Both installers exclude the data directory from Time Machine (repeated on every
   update), so the timeline and the access token do not end up on a backup disk.

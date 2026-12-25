@@ -190,6 +190,7 @@ async function poll() {
     $("version").textContent = "LOCAL / " + status.version;
     $("demo").hidden = !status.demo; $("paused").hidden = !status.paused;
     $("offline").hidden = status.agent_online;
+    $("filevault").hidden = status.filevault !== "off";  // „unknown“ ist kein Befund
     const tools = status.remote_tools_running || [];
     $("remoteTool").hidden = tools.length === 0;
     $("remoteTool").textContent = "Fernwartungs-Werkzeug läuft: " + tools.join(", ")

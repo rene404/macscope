@@ -10,6 +10,8 @@ releases are tagged on `main` (gitflow).
   Time Machine on every install and update; if that fails, the installation
   continues with a hint. `diagnose` reports the state. Existing backups are not
   changed.
+- FileVault status (on, off, unknown) in `diagnose` and `/api/status`; the
+  dashboard warns while FileVault is off.
 
 ### Changed
 - Project and GitHub repository renamed from `tidemark` to `macscope`
