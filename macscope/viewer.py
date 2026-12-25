@@ -48,7 +48,8 @@ def parse_peers(output: str, port: int = 5900) -> set:
 
 
 def screen_sharing_peers(port: int = 5900, run=subprocess.run):
-    """Wer ist gerade per Bildschirmfreigabe verbunden? ``None``, wenn netstat nicht läuft.
+    """Wer hat gerade eine TCP-Verbindung zur Bildschirmfreigabe? ``None``, wenn netstat nicht läuft.
+    Eine Verbindung belegt keine Anmeldung.
     netstat zeigt auch Verbindungen von root-Diensten ohne Adminrechte."""
     try:
         result = run(["/usr/sbin/netstat", "-an", "-p", "tcp"], capture_output=True, text=True,
@@ -61,7 +62,9 @@ def screen_sharing_peers(port: int = 5900, run=subprocess.run):
 
 
 class ConnectionWatcher:
-    """Erkennt tatsächliche Live-Bild-Verbindungen (nicht nur Anfragen im Dashboard).
+    """Erkennt TCP-Verbindungen zur Bildschirmfreigabe (nicht nur Anfragen im Dashboard).
+
+    Ob sich die Gegenstelle auch angemeldet hat, ist daraus nicht erkennbar (#50).
 
     Eine Gegenstelle gilt erst als verbunden, wenn sie bei zwei Abfragen hintereinander
     auftaucht. Das filtert die eigene Port-Prüfung und kurze Verbindungsversuche heraus.
@@ -92,10 +95,10 @@ class ConnectionWatcher:
         for peer in sorted(self._open.keys() - current):
             seconds = max(0, round(self._wall() - self._open.pop(peer)))
             events.append(("viewer.closed", {"peer": peer, "seconds": seconds,
-                                             "message": f"Bildschirmfreigabe getrennt ({peer}, {duration_text(seconds)})"}))
+                                             "message": f"TCP-Verbindung zur Bildschirmfreigabe beendet ({peer}, {duration_text(seconds)})"}))
         for peer in sorted((current & self._seen) - self._open.keys()):
             self._open[peer] = self._wall()
-            events.append(("viewer.opened", {"peer": peer, "message": f"Bildschirmfreigabe verbunden ({peer})"}))
+            events.append(("viewer.opened", {"peer": peer, "message": f"TCP-Verbindung zur Bildschirmfreigabe ({peer})"}))
         self._seen = current
         return events
 

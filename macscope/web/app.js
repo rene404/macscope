@@ -30,6 +30,12 @@ function element(tag, cls, content) {
   return item;
 }
 function notify(message) { $("message").textContent = message; $("message").hidden = false; }
+// Bei Apples Bildschirmfreigabe ist nur die TCP-Verbindung belegt, keine Anmeldung.
+const appleNames = {"viewer.opened":"TCP-Verbindung zur Bildschirmfreigabe",
+  "viewer.closed":"TCP-Verbindung zur Bildschirmfreigabe beendet"};
+function eventName(row) {
+  return (row.details.backend === "apple" && appleNames[row.kind]) || names[row.kind] || row.kind;
+}
 async function api(path, options = {}) {
   const response = await fetch(path, {...options, cache:"no-store", headers:{
     "Authorization":"Bearer " + token,
@@ -61,9 +67,9 @@ function renderEvents() {
     mark.setAttribute("aria-hidden", "true");
     const body = element("div");
     body.append(element("strong", "", row.app_name || "iMac"));
-    body.append(element("span", "tag", names[row.kind] || row.kind));
+    body.append(element("span", "tag", eventName(row)));
     const meta = [row.bundle_id, row.pid ? "PID " + row.pid : null, row.details.message].filter(Boolean).join(" · ");
-    body.append(element("div", "eventmeta", meta || names[row.kind] || row.kind));
+    body.append(element("div", "eventmeta", meta || eventName(row)));
     li.append(time, mark, body); list.append(li);
   }
   $("empty").hidden = rows.length > 0;
@@ -135,7 +141,7 @@ function renderViewer() {
   $("viewerReason").textContent = caps?.reason || (caps && !currentStatus.agent_online ? "Agent antwortet nicht." : "");
   $("viewerReason").hidden = !$("viewerReason").textContent;
   const connected = caps?.connected || [];
-  $("viewerConnected").textContent = connected.length ? "Gerade verbunden: " + connected.map(c =>
+  $("viewerConnected").textContent = connected.length ? (caps.backend === "apple" ? "TCP-Verbindung zur Bildschirmfreigabe: " : "Gerade verbunden: ") + connected.map(c =>
     c.peer + " seit " + new Date(c.since * 1000).toLocaleTimeString("de-AT", {hour:"2-digit", minute:"2-digit"})).join(", ") : "";
   $("viewerConnected").hidden = !connected.length;
   if (!caps || caps.kind === "none") return;

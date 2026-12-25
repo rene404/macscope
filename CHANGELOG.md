@@ -18,6 +18,10 @@ releases are tagged on `main` (gitflow).
   (github.com/rene404/macscope; old URLs redirect). Names already used on
   installed Macs (SSH tunnel key, sshd drop-in, capture-probe bundle ID and
   log files) are unchanged for now.
+- Screen Sharing detection is named for what it proves: the dashboard and the
+  timeline say "TCP-Verbindung zur Bildschirmfreigabe" instead of "verbunden",
+  because an established connection is not a confirmed login. Event names
+  (`viewer.opened`, `viewer.closed`) are unchanged; older entries stay readable.
 
 ### Fixed
 - Installer and autostart: an update no longer fails with `Bootstrap failed: 5`
