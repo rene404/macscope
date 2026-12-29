@@ -174,5 +174,5 @@ def user_data_directory(home) -> Path:
 
 def newsyslog_conf() -> str:
     """Rotation des Wächter-Protokolls: 3 Generationen, ab 1 MB, ohne Signal."""
-    return (f"# MacScope (tidemark)\n{WATCHDOG_LOG}\troot:wheel\t644\t3\t1024\t*\tN\n"
+    return (f"# MacScope\n{WATCHDOG_LOG}\troot:wheel\t644\t3\t1024\t*\tN\n"
             f"{RECORDER_LOG}\troot:wheel\t600\t3\t1024\t*\tN\n")

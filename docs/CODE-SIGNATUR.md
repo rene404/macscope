@@ -22,7 +22,7 @@ Daneben gibt es für Entwickler einen zweiten, **genehmigungspflichtigen** Weg:
 das Entitlement [`com.apple.developer.persistent-content-capture`](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.persistent-content-capture)
 für VNC-Anwendungen, die dauerhaft den Bildschirm aufnehmen. Apple muss es auf
 Antrag freigeben; es setzt damit praktisch Option C (Developer Program) voraus.
-Offen und vor einer Entscheidung zu prüfen: ob Apple es für tidemark erteilen
+Offen und vor einer Entscheidung zu prüfen: ob Apple es für MacScope erteilen
 würde und ob es die wiederkehrende Rückfrage auf der konkreten macOS-Version
 tatsächlich verhindert (siehe Entscheidungen #14 und #15).
 

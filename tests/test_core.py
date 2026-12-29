@@ -274,5 +274,17 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(status, 400)
 
 
+class ServerStartTests(unittest.TestCase):
+    def test_start_without_name_lookup(self):
+        # Ohne DNS-Antwort dauert die Namensauflösung über 30 s; so lange antwortet das Dashboard nicht.
+        lookup = AssertionError("Namensauflösung beim Start")
+        with patch("socket.getfqdn", side_effect=lookup), \
+                patch("socket.gethostbyaddr", side_effect=lookup):
+            server = make_server(None, "correct-token", 0)
+        self.addCleanup(server.server_close)
+        self.assertEqual(server.server_address[0], "127.0.0.1")
+        self.assertEqual((server.server_name, server.server_port), server.server_address)
+
+
 if __name__ == "__main__":
     unittest.main()

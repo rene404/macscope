@@ -108,13 +108,15 @@ class ConnectionTests(unittest.TestCase):
         events = self.step(watcher, clock, wall)
         self.assertEqual([kind for kind, _ in events], ["viewer.opened"])
         self.assertEqual(events[0][1]["peer"], "100.64.0.7")
+        self.assertEqual(events[0][1]["message"], "TCP-Verbindung zur Bildschirmfreigabe (100.64.0.7)")
         self.assertEqual(watcher.connected(), [{"peer": "100.64.0.7", "since": 1005.0}])
         self.assertEqual(self.step(watcher, clock, wall, 120), [])
         peers.value = set()
         events = self.step(watcher, clock, wall)
         self.assertEqual([kind for kind, _ in events], ["viewer.closed"])
         self.assertEqual(events[0][1]["seconds"], 125)
-        self.assertIn("2 min 5 s", events[0][1]["message"])
+        self.assertEqual(events[0][1]["message"],
+                         "TCP-Verbindung zur Bildschirmfreigabe beendet (100.64.0.7, 2 min 5 s)")
         self.assertEqual(watcher.connected(), [])
 
     def test_short_probe_connection_is_ignored(self):

@@ -1,7 +1,48 @@
 # Changelog
 
-All notable changes to tidemark. Versions follow [Semantic Versioning](https://semver.org/);
+All notable changes to MacScope (called tidemark until 0.2.1). Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
+
+## [0.2.2] — 2026-12-29
+
+Safer updates and more visible protection of the stored data. Update by running
+the installer of the new tag again; the timeline and the access token are kept.
+This also repairs a 0.2.1 whose update stopped with `Bootstrap failed: 5`. Going
+back to 0.2.1 can need a second installer run (README, "Updating").
+
+### Added
+- Both installers exclude the data directory (timeline and access token) from
+  Time Machine on every install and update; if that fails, the installation
+  continues with a hint. `diagnose` reports the state. Existing backups are not
+  changed.
+- FileVault status (on, off, unknown) in `diagnose` and `/api/status`; the
+  dashboard warns while FileVault is off.
+- The managed installer also finds Python 3.14 when no older supported version
+  is installed.
+- CI update test on disposable macOS machines: 0.2.1 to 0.2.2, repeated
+  installs, a hung agent during the update, Python 3.14 only, a removed Python,
+  and back to 0.2.1.
+
+### Changed
+- Project and GitHub repository renamed from `tidemark` to `macscope`
+  (github.com/rene404/macscope; old URLs redirect). Names already used on
+  installed Macs (SSH tunnel key, sshd drop-in, capture-probe bundle ID and
+  log files) are unchanged for now.
+- Screen Sharing detection is named for what it proves: the dashboard and the
+  timeline say "TCP-Verbindung zur Bildschirmfreigabe" instead of "verbunden",
+  because an established connection is not a confirmed login. Event names
+  (`viewer.opened`, `viewer.closed`) are unchanged; older entries stay readable.
+
+### Fixed
+- Installer and autostart: an update no longer fails with `Bootstrap failed: 5`
+  and leaves the agent stopped. The installers now wait until launchd has
+  unloaded the old service, and retry if loading the new one fails.
+- Both installers rebuild the Python environment if the Python it was created
+  with has been removed (for example 3.13 replaced by 3.14). Before, the update
+  stopped with an error.
+- The agent no longer does a DNS lookup at start. Without a DNS answer the
+  dashboard stayed unreachable for more than 30 seconds, and the watchdog could
+  restart the agent in the meantime.
 
 ## [0.2.1] — 2026-12-13
 
@@ -35,10 +76,10 @@ events recorded with 0.2.0.
 ## [0.2.0] — 2026-12-04
 
 First release intended to replace TeamViewer (phase 0 + A). Accepted on real
-hardware: phase 0 ([#7](https://github.com/rene404/tidemark/issues/7)),
-managed mode ([#8](https://github.com/rene404/tidemark/issues/8), [docs](docs/VERWALTETER-MODUS.md)),
-phase A ([#9](https://github.com/rene404/tidemark/issues/9), [docs](docs/VIEWER-NAHT.md)),
-pinned dependencies ([#10](https://github.com/rene404/tidemark/issues/10)).
+hardware: phase 0 ([#7](https://github.com/rene404/macscope/issues/7)),
+managed mode ([#8](https://github.com/rene404/macscope/issues/8), [docs](docs/VERWALTETER-MODUS.md)),
+phase A ([#9](https://github.com/rene404/macscope/issues/9), [docs](docs/VIEWER-NAHT.md)),
+pinned dependencies ([#10](https://github.com/rene404/macscope/issues/10)).
 
 ### Added
 - **Managed mode**: root-owned `managed.json` with ownership/permission checks
@@ -81,7 +122,7 @@ pinned dependencies ([#10](https://github.com/rene404/tidemark/issues/10)).
   `~/Applications` are recorded as `app.installed`, including apps added while
   the agent was not running. Nothing is blocked or removed.
 - Dashboard headline shows the device name.
-- **Daily usage summary** ([#34](https://github.com/rene404/tidemark/issues/34)):
+- **Daily usage summary** ([#34](https://github.com/rene404/macscope/issues/34)):
   foreground time per app per day from stored events, cut at idle, sleep,
   screen lock, other accounts and paused recording; gaps (agent stopped,
   unclean restart, paused) are shown instead of estimated. Dashboard panel

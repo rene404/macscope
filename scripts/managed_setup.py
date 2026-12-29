@@ -19,7 +19,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from macscope import managed  # noqa: E402
+from macscope import backups, launchd, managed  # noqa: E402
 
 APP = managed.SYSTEM_DIRECTORY / "app"
 VENV = managed.SYSTEM_DIRECTORY / "venv"
@@ -27,11 +27,14 @@ PYTHON = VENV / "bin" / "python"
 OLD_LABEL = "local.macscope.agent"
 
 
-def launchctl(*args, check=False):
-    result = subprocess.run(["/bin/launchctl", *args], capture_output=True, text=True)
-    if check and result.returncode != 0:
-        raise SystemExit(f"launchctl {' '.join(args)} fehlgeschlagen: {result.stderr.strip()}")
-    return result
+launchctl = launchd.launchctl
+
+
+def load_service(domain, label, plist, reload=launchd.reload):
+    result = reload(domain, label, plist)
+    if result.returncode != 0:
+        raise SystemExit(f"{label} nicht geladen: {(result.stderr or '').strip()}\n"
+                         "Bitte denselben Installationsbefehl noch einmal ausführen.")
 
 
 def is_admin(user):
@@ -80,6 +83,13 @@ def remove_old_user_agent(account):
         print(f"Alter Benutzer-Autostart entfernt: {plist}")
 
 
+def ensure_venv(directory):
+    """Umgebung anlegen. ``--clear``: Wurde das frühere Python entfernt, zeigen die alten
+    Verweise ins Leere, und ``venv`` ließe sie sonst stehen."""
+    if not (directory / "bin" / "python").exists():
+        subprocess.run([sys.executable, "-m", "venv", "--clear", str(directory)], check=True)
+
+
 def install(args):
     try:
         account = pwd.getpwnam(args.user)
@@ -104,8 +114,7 @@ def install(args):
         shutil.copytree(ROOT / name, APP / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     for name in ["pyproject.toml", "constraints.txt", "README.md"]:
         shutil.copy2(ROOT / name, APP / name)
-    if not PYTHON.exists():
-        subprocess.run([sys.executable, "-m", "venv", str(VENV)], check=True)
+    ensure_venv(VENV)
     subprocess.run([str(PYTHON), "-m", "pip", "install", "--quiet", "--upgrade",
                     "-c", str(APP / "constraints.txt"), str(APP)], check=True)
     lock_down(managed.SYSTEM_DIRECTORY)
@@ -123,20 +132,24 @@ def install(args):
     write_root_file(managed.AGENT_PLIST, managed.agent_plist(PYTHON))
     write_root_file(managed.WATCHDOG_PLIST, managed.watchdog_plist(PYTHON))
     write_root_file(managed.NEWSYSLOG_CONF, managed.newsyslog_conf().encode())
-    # Erst den Aufzeichnungsdienst, damit der Agent ihn beim Start erreicht.
-    launchctl("bootout", f"system/{managed.RECORDER_LABEL}")
-    launchctl("bootstrap", "system", str(managed.RECORDER_PLIST), check=True)
+    backups.exclude(managed.DATA_DIRECTORY)
+    # Der Wächter pausiert, sonst lädt er den Agenten mitten im Austausch wieder.
     launchctl("bootout", f"system/{managed.WATCHDOG_LABEL}")
-    launchctl("bootstrap", "system", str(managed.WATCHDOG_PLIST), check=True)
-    if logged_in(account.pw_uid):
-        launchctl("bootout", f"gui/{account.pw_uid}/{managed.AGENT_LABEL}")
-        launchctl("bootstrap", f"gui/{account.pw_uid}", str(managed.AGENT_PLIST), check=True)
-        print(f"Agent in der laufenden Sitzung von {args.user} gestartet.")
-    else:
-        print(f"Agent startet bei der nächsten Anmeldung von {args.user}.")
+    try:
+        # Erst den Aufzeichnungsdienst, damit der Agent ihn beim Start erreicht.
+        load_service("system", managed.RECORDER_LABEL, managed.RECORDER_PLIST)
+        if logged_in(account.pw_uid):
+            load_service(f"gui/{account.pw_uid}", managed.AGENT_LABEL, managed.AGENT_PLIST)
+            print(f"Agent in der laufenden Sitzung von {args.user} gestartet.")
+        else:
+            print(f"Agent startet bei der nächsten Anmeldung von {args.user}.")
+    finally:
+        load_service("system", managed.WATCHDOG_LABEL, managed.WATCHDOG_PLIST)
     old_data = managed.user_data_directory(account.pw_dir) / "timeline.sqlite3"
     if old_data.exists():
-        print(f"Hinweis: Alter Verlauf aus dem unverwalteten Betrieb bleibt unverändert in {old_data.parent}.")
+        print(f"Hinweis: Alter Verlauf aus dem unverwalteten Betrieb bleibt unverändert in {old_data.parent}. "
+              "Er ist nicht automatisch aus Time Machine ausgeschlossen. Löschen, wenn nicht mehr gebraucht, "
+              f'oder als {args.user}: tmutil addexclusion "{old_data.parent}"')
     print(f"Verwalteter Modus eingerichtet. Verlauf: {managed.DATA_DIRECTORY} (nur root).")
     print(f"Protokolle: {managed.WATCHDOG_LOG}, {managed.RECORDER_LOG}")
 

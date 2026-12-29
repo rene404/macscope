@@ -60,9 +60,11 @@ if source != destination:
         shutil.copy2(source / name, destination / name)
 PY
 if [ ! -x "$MACSCOPE_INSTALL/.venv/bin/python" ]; then
-  "$MACSCOPE_PYTHON" -m venv "$MACSCOPE_INSTALL/.venv"
+  # --clear: Verweise auf ein inzwischen entferntes Python blieben sonst stehen.
+  "$MACSCOPE_PYTHON" -m venv --clear "$MACSCOPE_INSTALL/.venv"
 fi
 "$MACSCOPE_INSTALL/.venv/bin/python" -m pip install -c "$MACSCOPE_INSTALL/constraints.txt" "$MACSCOPE_INSTALL"
+"$MACSCOPE_INSTALL/.venv/bin/python" -m macscope.backups
 "$MACSCOPE_INSTALL/.venv/bin/python" -m macscope diagnose
 echo "Installiert: $MACSCOPE_INSTALL"
 if [ "$MACSCOPE_AUTOSTART" = "yes" ]; then

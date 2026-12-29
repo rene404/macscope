@@ -1,48 +1,30 @@
-# tidemark
+# MacScope
 
-[![CI](https://github.com/rene404/tidemark/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/rene404/tidemark/actions/workflows/ci.yml)
+[![CI](https://github.com/rene404/macscope/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/rene404/macscope/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 Self-hosted TeamViewer replacement for remote access between Macs: an
 activity timeline, safe remote actions and live screen access over
-[Tailscale](https://tailscale.com). No cloud service; traffic is end-to-end
-encrypted, even when Tailscale has to relay it.
-Everything stays on the target Mac and is reached through an encrypted tunnel.
+[Tailscale](https://tailscale.com). No server of its own and no cloud storage:
+the timeline stays on the target Mac. Traffic is end-to-end encrypted, even
+when Tailscale has to relay it.
 
-> **Status: 0.2.1.** Phase 0 and A (activity timeline, managed mode, live
+> **Status: 0.2.2.** Phase 0 and A (activity timeline, managed mode, live
 > screen via Apple Screen Sharing) were accepted on a test Mac with 0.2.0.
-> Unit, HTTP and browser tests run in CI. See [Roadmap](#roadmap) and the
+> Unit, HTTP, browser and update tests run in CI. See [Roadmap](#roadmap) and the
 > [changelog](CHANGELOG.md).
 
-The Python package is called `macscope` (the original prototype name); the
-project and repository are called `tidemark`. The dashboard UI and the detailed
-docs in [`docs/`](docs) are in German.
+The project, repository and Python package are called `macscope` (the project
+was called `tidemark` until 2026-12-15). The dashboard UI and the detailed
+docs in [`docs/`](docs) are in German, as are some installer options and
+messages.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    subgraph Viewer["Viewer Mac (laptop)"]
-      B["Browser: dashboard"]
-      SS["Screen Sharing.app"]
-    end
-    subgraph Target["Target Mac"]
-      A["macscope agent<br/>(user session, AppKit)"]
-      R["root recorder<br/>(LaunchDaemon)"]
-      DB[("SQLite timeline")]
-      W["root watchdog<br/>(LaunchDaemon)"]
-      ARD["Apple Screen Sharing<br/>(system service)"]
-    end
-    B -- "SSH tunnel over Tailscale" --> A
-    A -- "Unix socket" --> R
-    R --> DB
-    W -. "keeps the agent running" .-> A
-    SS -- "VNC over Tailscale" --> ARD
-```
-
 - An **agent** runs in the logged-in user session on the target Mac. It records
   app launches, quits, activations, sleep and wake, screen lock / unlock, and
-  periods without user input (idle, default 5 minutes) into a local SQLite database and serves a dashboard on `127.0.0.1` only.
+  periods without user input (idle, default 5 minutes) into a local SQLite
+  database and serves a dashboard on `127.0.0.1` only.
 - The **viewer** opens that dashboard through an SSH tunnel over Tailscale.
   Access additionally requires a secret access token.
 - **Live screen (phase A):** the dashboard opens Apple's built-in Screen
@@ -58,9 +40,11 @@ flowchart LR
 | Area | What it does |
 |---|---|
 | Timeline | GUI app launched / quit / activated, sleep / wake, screen lock / unlock, session changes; apps already running at agent start are marked as such, not as new launches |
+| Idle | Periods without mouse, keyboard or trackpad input (default 5 minutes) as `user.idle` / `user.active`; only the time since the last input is read, never the input itself |
+| Daily usage | Foreground time per app for a day or a week, first and last activity; idle, sleep, locked screen and paused recording do not count, gaps in the record are shown instead of estimated |
 | Running apps | Name, bundle ID, PID and launch time, refreshed every second |
 | Remote quit | Normal quit request for allow-listed apps (Firefox by default). "Request sent" and "app actually quit" are separate, logged states |
-| Live screen | Opens Apple Screen Sharing over Tailscale; every request and every actual connection (peer, duration) is logged in the timeline |
+| Live screen | Opens Apple Screen Sharing over Tailscale; every request and every TCP connection to Screen Sharing (peer, duration) is logged in the timeline ("TCP-Verbindung zur Bildschirmfreigabe"). A connection does not prove a successful login |
 | Remote access tools | Launching or installing a known remote access tool (AnyDesk, TeamViewer, RustDesk, ScreenConnect, Splashtop, …) is recorded as a highlighted `security.remote_tool` event; the dashboard warns while one is running |
 | New apps | Every new `.app` in `/Applications` or `~/Applications` is recorded as `app.installed`; apps present on first start are learned, not reported |
 | Search | By app / bundle ID and event type, paging into older entries |
@@ -82,9 +66,13 @@ is **not** a complete process audit and only sees the logged-in GUI session.
 
 ## Installation
 
+Install from a release tag; `develop`, the default branch, holds unreleased
+work. Replace `v0.2.2` with the [latest tag](https://github.com/rene404/macscope/tags)
+(see the [changelog](CHANGELOG.md)).
+
 ```bash
-git clone https://github.com/rene404/tidemark.git
-cd tidemark
+git clone -b v0.2.2 https://github.com/rene404/macscope.git ~/macscope-0.2.2
+cd ~/macscope-0.2.2
 ```
 
 ### Recommended: managed mode
@@ -115,6 +103,28 @@ Check the status:
 
 ```bash
 "/Library/Application Support/MacScope/venv/bin/macscope" diagnose   # "mode": "verwaltet für USER"
+```
+
+### Updating
+
+Clone the new release tag and run the same `install` command again. The
+installer replaces the program files, the agent, the watchdog and the recorder
+in one step and keeps the timeline and the access token. Settings come only
+from the new command line: repeat every option you used before (`--allow-app`,
+`--viewer-host`, …), otherwise its default applies. Check the result with
+`diagnose` and in the dashboard.
+
+If an update to 0.2.1 stopped with `Bootstrap failed: 5` and the agent no longer
+runs, install 0.2.2 over it; no cleanup is needed.
+
+To go back, run the installer of the older tag with the same options. 0.2.1 can
+stop with `Bootstrap failed: 5`; run the same command again. The timeline and
+the access token are kept. The managed installer of 0.2.1 does not find Python
+3.14 by itself; if no older version is installed, name it:
+
+```bash
+sudo MACSCOPE_PYTHON=/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14 \
+  bash install-managed.command install --user USER --viewer-host TARGET-MAC
 ```
 
 ### Alternative: single user, unmanaged
@@ -162,6 +172,10 @@ If port 8765 is taken locally, use e.g. `-L 127.0.0.1:8766:127.0.0.1:8765` and
 open port 8766. Verify the SSH host key on first connect; never disable host
 key checking. The tunnel uses the regular macOS SSH service, not Tailscale SSH.
 
+**Several target Macs:** give each Mac its own local port on the viewer
+(e.g. `8767` and `8768`, both forwarding to `127.0.0.1:8765` on their Mac) and
+open each dashboard in its own tab. Every Mac has its own access token.
+
 **Live screen:** enable System Settings → General → Sharing → **Screen
 Sharing** on the target Mac (admin). The dashboard then shows "Bereit" and a
 button that opens Apple's Screen Sharing app; choose observe or control there.
@@ -208,6 +222,7 @@ Recommended steps:
    ```
 
    Then open the tunnel with `-i ~/.ssh/tidemark_tunnel -o IdentitiesOnly=yes`.
+   If the agent uses another `--port`, change `permitopen` to match.
    `ssh -N` opens no session, so the forced command never runs for the tunnel
    but blocks any shell or command. Protect the remaining maintenance key with
    a passphrase (`ssh-keygen -p`, `ssh-add --apple-use-keychain`).
@@ -282,8 +297,13 @@ the values come from `/Library/Application Support/MacScope/managed.json`.
 ```
 
 - The database is **not encrypted at application level**. Enable FileVault on
-  both Macs. The HTTP connection never leaves the machine; SSH protects the
+  both Macs: `diagnose` shows its state, and the dashboard warns while it is off
+  on the target Mac. The HTTP connection never leaves the machine; SSH protects the
   transport between the Macs. The viewer keeps no copy of the database.
+- Both installers exclude the data directory from Time Machine (repeated on every
+  update), so the timeline and the access token do not end up on a backup disk.
+  Backups made before that still contain them. `diagnose` shows the state as
+  `time_machine`; in managed mode run it with `sudo`.
 - Expired events are deleted logically; old database pages are not securely wiped.
 - In managed mode the watched user cannot read, change or delete the stored
   timeline. The agent can only append events and read them back through the
@@ -328,6 +348,9 @@ python3 tests/browser_smoke.py               # needs playwright + chromium
 
 CI (GitHub Actions) runs the tests on macOS with Python 3.11 and 3.13, installs
 the package with PyObjC, builds the Swift test tool and runs the browser test.
+Pushes to `release/**` also run the update test (`tests/update_check.py`): last
+release to the new version with real launchd services. It refuses to run
+anywhere but on GitHub's disposable macOS machines.
 Workflow: gitflow. Branch from `develop`, open pull requests against `develop`,
 releases go to `main`.
 
@@ -352,7 +375,7 @@ releases go to `main`.
 Known risk for phase B: since macOS 15, apps that record the screen trigger a
 roughly monthly re-approval prompt. MDM can suppress it; Apple also offers a
 persistent content capture entitlement for VNC apps that requires Apple's
-approval, and whether it applies to tidemark is still open. Apple's own Screen
+approval, and whether it applies to MacScope is still open. Apple's own Screen
 Sharing is not affected. Details in [docs/CODE-SIGNATUR.md](docs/CODE-SIGNATUR.md).
 
 ## References

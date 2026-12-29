@@ -3,10 +3,12 @@ import argparse
 import os
 import pathlib
 import plistlib
-import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from macscope import launchd  # noqa: E402
+
 LABEL = "local.macscope.agent"
 DEFAULT_PORT = 8765
 
@@ -39,6 +41,13 @@ def program_arguments(root: pathlib.Path, port: int) -> list[str]:
     return arguments
 
 
+def load_agent(domain, plist, reload=launchd.reload):
+    result = reload(domain, LABEL, plist)
+    if result.returncode != 0:
+        raise SystemExit("Autostart nicht geladen, MacScope läuft gerade nicht: "
+                         f"{(result.stderr or '').strip()}\nBitte denselben Befehl noch einmal ausführen.")
+
+
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
     if sys.platform != "darwin" or os.geteuid() == 0:
@@ -46,11 +55,8 @@ def main(argv=None):
     directory = pathlib.Path.home() / "Library" / "LaunchAgents"
     plist = directory / (LABEL + ".plist")
     domain = f"gui/{os.getuid()}"
-    result = subprocess.run(["/bin/launchctl", "bootout", domain + "/" + LABEL], capture_output=True)
-    if result.returncode not in (0, 3, 113):
-        # A missing service is expected on first install; bootstrap reports actionable errors below.
-        print("Bisherigen LaunchAgent geprüft; bei einem Fehler erscheint gleich die launchctl-Meldung.")
     if args.command == "remove":
+        launchd.launchctl("bootout", domain + "/" + LABEL)
         plist.unlink(missing_ok=True)
         print("Autostart entfernt. Daten und Programm bleiben erhalten.")
         return
@@ -78,7 +84,7 @@ def main(argv=None):
     with plist.open("wb") as stream:
         plistlib.dump(specification, stream)
     plist.chmod(0o600)
-    subprocess.run(["/bin/launchctl", "bootstrap", domain, str(plist)], check=True)
+    load_agent(domain, plist)
     print("Autostart installiert. MacScope läuft jetzt und bei der nächsten Anmeldung.")
     print(f"Dashboard: http://127.0.0.1:{args.port}/")
 

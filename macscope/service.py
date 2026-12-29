@@ -59,7 +59,7 @@ class ViewerSession:
 class Service:
     def __init__(self, store: Store, allowed_bundles=None, demo=False, managed=False, viewer=None,
                  heartbeat_path=None, heartbeat_interval=10, idle_minutes=DEFAULT_MINUTES,
-                 remote_tools=None):
+                 remote_tools=None, filevault=None):
         self.store = store
         self.allowed_bundles = frozenset({"org.mozilla.firefox"} if allowed_bundles is None else allowed_bundles)
         self.demo = demo
@@ -87,6 +87,7 @@ class Service:
         self._idle_suspended = set()
         self._lock_watcher = LockWatcher()
         self.remote_tools = remote_tools or RemoteTools()
+        self._filevault = filevault or (lambda: "unknown")
         self._last_install_scan = None
         store.recover_commands()
         store.prune()
@@ -123,6 +124,7 @@ class Service:
                 "remote_tools_running": sorted({app["name"] for app in self._apps
                                                 if self.remote_tools.matches(app.get("bundle_id"), app.get("name"))}),
                 "retention_days": self.store.retention_days,
+                "filevault": self._filevault(),
                 "scope": "Anwendungen der angemeldeten Benutzersitzung",
             }
 
