@@ -142,7 +142,9 @@ class Mode:
             status = wait_for(self.status, "Dashboard antwortet nicht", 8)
         except AssertionError:
             # Langsamer Start: zeigen, worauf der Agent wartet, bevor es weitergeht.
-            run("sudo", "/usr/bin/sample", pid_of(self.agent) or pid, "1", "-mayDie", ok=False)
+            sample = run("sudo", "/usr/bin/sample", pid_of(self.agent) or pid, "1", "-mayDie", ok=False, show=False)
+            print("Langsamer Start, Aufrufe des Agenten:",
+                  *re.findall(r"\d+ ([\w.]+)  \(in (?:_socket|libsystem_info)", sample.stdout), flush=True)
             status = wait_for(self.status, "Dashboard antwortet nicht", 90)
         print(f"Dashboard antwortet nach {time.monotonic() - begun:.1f} s", flush=True)
         pid = pid_of(self.agent)  # der Wächter kann einen sehr langsamen Start neu angestoßen haben
@@ -226,7 +228,10 @@ class Mode:
         before = self.python_version()
         check(before != "3.14", f"Ausgangslage falsch: Python {before}")
         self.use_only("3.14")
-        check(run(*self.sudo, self.python, "-V", ok=False).returncode != 0, "alte Umgebung läuft noch")
+        check(self.python.is_symlink() and not self.python.exists(), "alte Umgebung zeigt nicht ins Leere")
+        result = self.install(self.old)
+        check(result.returncode != 0, f"{old} sollte hier scheitern, sonst prüft dieser Fall nichts")
+        note(f"Gegenprobe: {old} nach entferntem Python {before}", "Info", "scheitert wie erwartet")
         self.install_checked(self.new)
         check(self.python_version() == "3.14", f"Umgebung nutzt Python {self.python_version()}")
         note(f"Update {old} → {new}, Python {before} entfernt, nur noch 3.14", "OK", "Umgebung neu angelegt")
