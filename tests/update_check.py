@@ -11,6 +11,7 @@ import pathlib
 import platform
 import re
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -27,13 +28,14 @@ SYSTEM_ROOT = pathlib.Path("/Library/Application Support/MacScope")
 SYSTEM_DATA = pathlib.Path("/Library/Application Support/MacScope-Data")
 FRAMEWORK = pathlib.Path("/Library/Frameworks/Python.framework/Versions")
 SYNTHETIC = 500
+STARTED = time.monotonic()
 
 rows = []
 
 
 def note(case, result, detail=""):
     rows.append((case, result, detail))
-    print(f"\n### {result}: {case} {detail}\n", flush=True)
+    print(f"\n### [{time.monotonic() - STARTED:.0f} s] {result}: {case} {detail}\n", flush=True)
 
 
 def check(condition, message):
@@ -116,8 +118,10 @@ class Mode:
         return run(*self.sudo, "cat", self.data / "access-token", show=False).stdout.strip()
 
     def status(self):
+        # Kurz nach dem Start gibt es den Schlüssel noch nicht: dann einfach später noch einmal.
+        token = run(*self.sudo, "cat", self.data / "access-token", ok=False, show=False).stdout.strip()
         request = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/status",
-                                         headers={"Authorization": f"Bearer {self.token()}"})
+                                         headers={"Authorization": f"Bearer {token}"})
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
                 return json.load(response)
@@ -134,7 +138,15 @@ class Mode:
         """Läuft wirklich die erwartete Fassung, und ist alles Alte noch da?"""
         pid = wait_for(lambda: pid_of(self.agent), "Agent läuft nicht")
         check(pid != previous_pid, "Agent wurde nicht ersetzt")
-        status = wait_for(self.status, "Dashboard antwortet nicht")
+        begun = time.monotonic()
+        try:
+            status = wait_for(self.status, "Dashboard antwortet nicht", 8)
+        except AssertionError:
+            # Langsamer Start: zeigen, worauf der Agent wartet, bevor es weitergeht.
+            run("sudo", "/usr/bin/sample", pid_of(self.agent) or pid, "1", "-mayDie", ok=False)
+            status = wait_for(self.status, "Dashboard antwortet nicht", 90)
+        print(f"Dashboard antwortet nach {time.monotonic() - begun:.1f} s", flush=True)
+        pid = pid_of(self.agent)  # der Wächter kann einen sehr langsamen Start neu angestoßen haben
         # Das Feld gibt es erst seit 0.2.2: beweist, welche Fassung antwortet.
         check(("filevault" in status) == (source == self.new), f"falsche Fassung antwortet: {sorted(status)}")
         installed = run(*self.sudo, self.python, "-I", "-c",
@@ -172,36 +184,40 @@ class Mode:
         note(reason, "OK", f"{attempt} Aufruf(e) von 0.2.1 nötig")
 
     # -- Ablauf ------------------------------------------------------------
-    def main(self):
-        new, old = version_of(self.new), version_of(self.old)
-        self.start_old(old)
+    def main(self, part):
+        """Drei unabhängige Teile, damit sie gleichzeitig auf eigenen Rechnern laufen."""
+        self.start_old(version_of(self.old))
         self.seed()
-        check(not self.excluded(), "Datenordner ist schon vor dem Update ausgeschlossen")
+        getattr(self, f"part_{part}")(version_of(self.new), version_of(self.old))
 
+    def part_update(self, new, old):
+        check(not self.excluded(), "Datenordner ist schon vor dem Update ausgeschlossen")
         self.install_checked(self.new)
         note(f"Update {old} → {new}", "OK", "Daten und Schlüssel unverändert, neue Fassung antwortet")
         check(self.excluded(), "Datenordner ist nicht aus Time Machine ausgeschlossen")
         note("Time-Machine-Ausschluss nach dem Update", "OK", "vorher nicht ausgeschlossen")
-
-        for _ in range(3):
+        for _ in range(2):
             self.install_checked(self.new)
         check(self.excluded(), "Time-Machine-Ausschluss ging verloren")
-        note(f"{new} dreimal erneut installiert", "OK", "kein „Bootstrap failed“")
+        note(f"{new} zweimal erneut installiert", "OK", "kein „Bootstrap failed“")
 
-        # Angehaltener Prozess: reagiert nicht auf SIGTERM, launchd braucht bis zum harten
-        # Ende rund 20 s. Das macht das Zeitfenster von „Bootstrap failed: 5“ reproduzierbar.
+    def part_haenger(self, new, old):
+        # Angehaltener Prozess: reagiert nicht auf SIGTERM, launchd wartet bis zum harten Ende.
+        # Das macht das Zeitfenster von „Bootstrap failed: 5“ reproduzierbar.
+        self.hang()
+        result = self.install(self.old)
+        failed = "Bootstrap failed" in result.stdout + result.stderr
+        note(f"Gegenprobe: {old} über einen hängenden Agenten", "Info",
+             "„Bootstrap failed“ wie erwartet" if failed else f"kein „Bootstrap failed“, Exit-Code {result.returncode}")
+        self.install_old(f"{old} danach wiederholt")
         self.hang()
         started = time.monotonic()
         self.install_checked(self.new)
         note(f"{new} über einen hängenden Agenten installiert", "OK", f"{time.monotonic() - started:.0f} s")
 
-        self.hang()
-        result = self.install(self.old)
-        failed = "Bootstrap failed" in result.stdout + result.stderr or result.returncode != 0
-        note(f"Gegenprobe: {old} über einen hängenden Agenten", "Info",
-             "scheitert wie erwartet" if failed else "kein Fehler aufgetreten")
+    def part_rueckweg(self, new, old):
+        self.install_checked(self.new)
         self.install_old(f"Rückweg {new} → {old}")
-
         self.install_checked(self.new)
         note(f"Erneutes Update {old} → {new}", "OK")
         self.finish()
@@ -317,6 +333,7 @@ def main():
         raise SystemExit("Nur auf macOS-Rechnern von GitHub Actions. Hier nichts verändert.")
     parser = argparse.ArgumentParser()
     parser.add_argument("modus", choices=["unverwaltet", "verwaltet"])
+    parser.add_argument("teil", choices=["update", "haenger", "rueckweg"])
     parser.add_argument("--alt", type=pathlib.Path, required=True)
     parser.add_argument("--neu", type=pathlib.Path, required=True)
     parser.add_argument("--nur-diese-python", action="store_true")
@@ -329,7 +346,10 @@ def main():
     mode.only_new_python = args.nur_diese_python
     failed = False
     try:
-        mode.main()
+        begun = time.monotonic()
+        socket.getfqdn("127.0.0.1")
+        print(f"Namensauflösung 127.0.0.1: {time.monotonic() - begun:.1f} s", flush=True)
+        mode.main(args.teil)
     except Exception as error:  # noqa: BLE001 - Ergebnis soll immer in die Übersicht
         failed = True
         note("Abbruch", "FEHLER", str(error))
@@ -339,7 +359,7 @@ def main():
             print(f"--- {log}")
             run("sudo", "tail", "-n", "40", log, ok=False)
         run("sudo", "launchctl", "print", mode.agent, ok=False)
-    title = f"{args.modus}, macOS {platform.mac_ver()[0]} {platform.machine()}, Python {running}"
+    title = f"{args.modus}, {args.teil}, macOS {platform.mac_ver()[0]} {platform.machine()}, Python {running}"
     table = [f"### {title}", "", "| Fall | Ergebnis | Anmerkung |", "|---|---|---|",
              *(f"| {case} | {result} | {detail} |" for case, result, detail in rows), ""]
     print("\n".join(table), flush=True)

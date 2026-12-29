@@ -15,19 +15,18 @@ env:
 
 jobs:
   update:
-    name: ${{ matrix.mode }}, ${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.only && ' (einziges)' || '' }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    name: ${{ matrix.mode }}, ${{ matrix.part }}, ${{ matrix.env.os }}, Python ${{ matrix.env.python }}${{ matrix.env.only && ' (einziges)' || '' }}
+    runs-on: ${{ matrix.env.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        env:
+          - {os: macos-latest, python: "3.13", only: false}
+          - {os: macos-latest, python: "3.14", only: true}
+          - {os: macos-15-intel, python: "3.13", only: false}
         mode: [unverwaltet, verwaltet]
-        os: [macos-latest, macos-15-intel]
-        python: ["3.13"]
-        only: [false]
-        include:
-          - {mode: unverwaltet, os: macos-latest, python: "3.14", only: true}
-          - {mode: verwaltet, os: macos-latest, python: "3.14", only: true}
+        part: [update, haenger, rueckweg]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,7 +41,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python }}
+          python-version: ${{ matrix.env.python }}
 
       - name: Update-Test
-        run: python -u neu/tests/update_check.py ${{ matrix.mode }} --alt alt --neu neu ${{ matrix.only && '--nur-diese-python' || '' }}
+        run: python -u neu/tests/update_check.py ${{ matrix.mode }} ${{ matrix.part }} --alt alt --neu neu ${{ matrix.env.only && '--nur-diese-python' || '' }}
