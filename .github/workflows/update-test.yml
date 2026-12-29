@@ -1,0 +1,54 @@
+name: Update-Test
+
+# Installiert den letzten Release und darüber den aktuellen Stand, mit echten launchd-Diensten.
+# Nur auf Wegwerf-Rechnern von GitHub; das Skript verweigert jeden anderen Mac.
+on:
+  push:
+    branches: ["release/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OLD_TAG: v0.2.1
+
+jobs:
+  update:
+    name: ${{ matrix.mode }}, ${{ matrix.part }}, ${{ matrix.env.os }}, Python ${{ matrix.env.python }}${{ matrix.env.only && ' (einziges)' || '' }}
+    runs-on: ${{ matrix.env.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        env:
+          - {os: macos-latest, python: "3.13", only: false}
+          - {os: macos-latest, python: "3.14", only: true}
+          - {os: macos-15-intel, python: "3.13", only: false}
+        mode: [unverwaltet, verwaltet]
+        part: [update, haenger, rueckweg]
+        include:
+          - {env: {os: macos-latest, python: "3.14", only: true}, mode: unverwaltet, part: pythonwechsel}
+          - {env: {os: macos-latest, python: "3.14", only: true}, mode: verwaltet, part: pythonwechsel}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: neu
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OLD_TAG }}
+          path: alt
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.env.python }}
+
+      - name: Update-Test
+        run: python -u neu/tests/update_check.py ${{ matrix.mode }} ${{ matrix.part }} --alt alt --neu neu ${{ matrix.env.only && '--nur-diese-python' || '' }}

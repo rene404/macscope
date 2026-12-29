@@ -3,7 +3,12 @@
 All notable changes to MacScope (called tidemark until 0.2.1). Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
 
-## [Unreleased]
+## [0.2.2] — 2026-12-29
+
+Safer updates and more visible protection of the stored data. Update by running
+the installer of the new tag again; the timeline and the access token are kept.
+This also repairs a 0.2.1 whose update stopped with `Bootstrap failed: 5`. Going
+back to 0.2.1 can need a second installer run (README, "Updating").
 
 ### Added
 - Both installers exclude the data directory (timeline and access token) from
@@ -12,6 +17,11 @@ releases are tagged on `main` (gitflow).
   changed.
 - FileVault status (on, off, unknown) in `diagnose` and `/api/status`; the
   dashboard warns while FileVault is off.
+- The managed installer also finds Python 3.14 when no older supported version
+  is installed.
+- CI update test on disposable macOS machines: 0.2.1 to 0.2.2, repeated
+  installs, a hung agent during the update, Python 3.14 only, a removed Python,
+  and back to 0.2.1.
 
 ### Changed
 - Project and GitHub repository renamed from `tidemark` to `macscope`
@@ -27,6 +37,12 @@ releases are tagged on `main` (gitflow).
 - Installer and autostart: an update no longer fails with `Bootstrap failed: 5`
   and leaves the agent stopped. The installers now wait until launchd has
   unloaded the old service, and retry if loading the new one fails.
+- Both installers rebuild the Python environment if the Python it was created
+  with has been removed (for example 3.13 replaced by 3.14). Before, the update
+  stopped with an error.
+- The agent no longer does a DNS lookup at start. Without a DNS answer the
+  dashboard stayed unreachable for more than 30 seconds, and the watchdog could
+  restart the agent in the meantime.
 
 ## [0.2.1] — 2026-12-13
 
