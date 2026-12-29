@@ -9,9 +9,9 @@ activity timeline, safe remote actions and live screen access over
 the timeline stays on the target Mac. Traffic is end-to-end encrypted, even
 when Tailscale has to relay it.
 
-> **Status: 0.2.1.** Phase 0 and A (activity timeline, managed mode, live
+> **Status: 0.2.2.** Phase 0 and A (activity timeline, managed mode, live
 > screen via Apple Screen Sharing) were accepted on a test Mac with 0.2.0.
-> Unit, HTTP and browser tests run in CI. See [Roadmap](#roadmap) and the
+> Unit, HTTP, browser and update tests run in CI. See [Roadmap](#roadmap) and the
 > [changelog](CHANGELOG.md).
 
 The project, repository and Python package are called `macscope` (the project
@@ -67,12 +67,12 @@ is **not** a complete process audit and only sees the logged-in GUI session.
 ## Installation
 
 Install from a release tag; `develop`, the default branch, holds unreleased
-work. Replace `v0.2.1` with the [latest tag](https://github.com/rene404/macscope/tags)
+work. Replace `v0.2.2` with the [latest tag](https://github.com/rene404/macscope/tags)
 (see the [changelog](CHANGELOG.md)).
 
 ```bash
-git clone -b v0.2.1 https://github.com/rene404/macscope.git ~/macscope-0.2.1
-cd ~/macscope-0.2.1
+git clone -b v0.2.2 https://github.com/rene404/macscope.git ~/macscope-0.2.2
+cd ~/macscope-0.2.2
 ```
 
 ### Recommended: managed mode
@@ -335,6 +335,9 @@ python3 tests/browser_smoke.py               # needs playwright + chromium
 
 CI (GitHub Actions) runs the tests on macOS with Python 3.11 and 3.13, installs
 the package with PyObjC, builds the Swift test tool and runs the browser test.
+Pushes to `release/**` also run the update test (`tests/update_check.py`): last
+release to the new version with real launchd services. It refuses to run
+anywhere but on GitHub's disposable macOS machines.
 Workflow: gitflow. Branch from `develop`, open pull requests against `develop`,
 releases go to `main`.
 

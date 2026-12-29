@@ -3,7 +3,10 @@
 All notable changes to MacScope (called tidemark until 0.2.1). Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
 
-## [Unreleased]
+## [0.2.2] — 2026-12-29
+
+Safer updates and more visible protection of the stored data. Update by running
+the installer of the new tag again; the timeline and the access token are kept.
 
 ### Added
 - Both installers exclude the data directory (timeline and access token) from
@@ -12,6 +15,10 @@ releases are tagged on `main` (gitflow).
   changed.
 - FileVault status (on, off, unknown) in `diagnose` and `/api/status`; the
   dashboard warns while FileVault is off.
+- The managed installer also finds Python 3.14 when no older supported version
+  is installed.
+- CI update test on disposable macOS machines: 0.2.1 to 0.2.2, repeated
+  installs, a hung agent during the update, Python 3.14 only, and back to 0.2.1.
 
 ### Changed
 - Project and GitHub repository renamed from `tidemark` to `macscope`
