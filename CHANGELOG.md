@@ -18,7 +18,8 @@ the installer of the new tag again; the timeline and the access token are kept.
 - The managed installer also finds Python 3.14 when no older supported version
   is installed.
 - CI update test on disposable macOS machines: 0.2.1 to 0.2.2, repeated
-  installs, a hung agent during the update, Python 3.14 only, and back to 0.2.1.
+  installs, a hung agent during the update, Python 3.14 only, a removed Python,
+  and back to 0.2.1.
 
 ### Changed
 - Project and GitHub repository renamed from `tidemark` to `macscope`
@@ -34,6 +35,9 @@ the installer of the new tag again; the timeline and the access token are kept.
 - Installer and autostart: an update no longer fails with `Bootstrap failed: 5`
   and leaves the agent stopped. The installers now wait until launchd has
   unloaded the old service, and retry if loading the new one fails.
+- Both installers rebuild the Python environment if the Python it was created
+  with has been removed (for example 3.13 replaced by 3.14). Before, the update
+  stopped with an error.
 
 ## [0.2.1] — 2026-12-13
 

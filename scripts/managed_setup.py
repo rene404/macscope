@@ -83,6 +83,13 @@ def remove_old_user_agent(account):
         print(f"Alter Benutzer-Autostart entfernt: {plist}")
 
 
+def ensure_venv(directory):
+    """Umgebung anlegen. ``--clear``: Wurde das frühere Python entfernt, zeigen die alten
+    Verweise ins Leere, und ``venv`` ließe sie sonst stehen."""
+    if not (directory / "bin" / "python").exists():
+        subprocess.run([sys.executable, "-m", "venv", "--clear", str(directory)], check=True)
+
+
 def install(args):
     try:
         account = pwd.getpwnam(args.user)
@@ -107,8 +114,7 @@ def install(args):
         shutil.copytree(ROOT / name, APP / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     for name in ["pyproject.toml", "constraints.txt", "README.md"]:
         shutil.copy2(ROOT / name, APP / name)
-    if not PYTHON.exists():
-        subprocess.run([sys.executable, "-m", "venv", str(VENV)], check=True)
+    ensure_venv(VENV)
     subprocess.run([str(PYTHON), "-m", "pip", "install", "--quiet", "--upgrade",
                     "-c", str(APP / "constraints.txt"), str(APP)], check=True)
     lock_down(managed.SYSTEM_DIRECTORY)

@@ -7,9 +7,9 @@ jedem Push und Pull Request läuft:
 
 | Job | Umgebung | Inhalt |
 | --- | --- | --- |
-| Tests | macOS, Python 3.11 und 3.13 | gesamte Testsuite (`python -m unittest discover -s tests`, Stand 0.2.2: 241 Tests), Syntaxprüfung der Skripte, Swift-Build von CaptureProbe |
+| Tests | macOS, Python 3.11 und 3.13 | gesamte Testsuite (`python -m unittest discover -s tests`, Stand 0.2.2: 243 Tests), Syntaxprüfung der Skripte, Swift-Build von CaptureProbe |
 | Browser | Linux, Chromium | gerenderter Dashboard-Test (`tests/browser_smoke.py`) |
-| Update-Test | Wegwerf-Macs (Apple Silicon und Intel), Python 3.13 sowie nur 3.14; bei jedem Push auf `release/**` | `tests/update_check.py` mit echten launchd-Diensten, unverwaltet und verwaltet: letzter Release → neue Fassung, wiederholte Installation, hängender Agent, Time-Machine-Ausschluss, Rückweg, Entfernen; Verlauf (synthetisch) und Zugriffsschlüssel bleiben erhalten |
+| Update-Test | Wegwerf-Macs (Apple Silicon und Intel), Python 3.13 sowie nur 3.14; bei jedem Push auf `release/**` | `tests/update_check.py` mit echten launchd-Diensten, unverwaltet und verwaltet: letzter Release → neue Fassung, wiederholte Installation, hängender Agent, entferntes Python, Time-Machine-Ausschluss, Rückweg, Entfernen; Verlauf (synthetisch) und Zugriffsschlüssel bleiben erhalten |
 
 Die Hardware-Abnahme von 0.2.0 ist in den Issues #7–#10 dokumentiert. Das
 folgende Protokoll vom 26. November 2026 ist historisch (früher Prototyp,

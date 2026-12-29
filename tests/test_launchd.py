@@ -149,6 +149,29 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), "")
 
 
+class EnvironmentTests(unittest.TestCase):
+    def test_rebuilt_when_its_python_was_removed(self):
+        setup = load_script("managed_setup")
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder) / "venv"
+            (directory / "bin").mkdir(parents=True)
+            for name in ("python", "python3"):
+                (directory / "bin" / name).symlink_to(Path(folder) / "entfernt" / name)
+            setup.ensure_venv(directory)
+            python = directory / "bin" / "python"
+            self.assertEqual(subprocess.run([str(python), "-I", "-c", ""]).returncode, 0)
+
+    def test_working_environment_is_kept(self):
+        setup = load_script("managed_setup")
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder) / "venv"
+            (directory / "bin").mkdir(parents=True)
+            (directory / "bin" / "python").touch()
+            with patch.object(setup.subprocess, "run") as run:
+                setup.ensure_venv(directory)
+            run.assert_not_called()
+
+
 class InstallOrderTests(unittest.TestCase):
     """Die Installer selbst, ohne Systemänderungen: Reihenfolge der launchd-Aufrufe."""
 
