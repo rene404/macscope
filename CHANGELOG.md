@@ -40,6 +40,9 @@ back to 0.2.1 can need a second installer run (README, "Updating").
 - Both installers rebuild the Python environment if the Python it was created
   with has been removed (for example 3.13 replaced by 3.14). Before, the update
   stopped with an error.
+- The agent no longer does a DNS lookup at start. Without a DNS answer the
+  dashboard stayed unreachable for more than 30 seconds, and the watchdog could
+  restart the agent in the meantime.
 
 ## [0.2.1] — 2026-12-13
 

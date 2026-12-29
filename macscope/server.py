@@ -5,6 +5,7 @@ import hmac
 import json
 import datetime
 import re
+import socketserver
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -219,6 +220,11 @@ def make_server(service, token: str, port: int = 8765):
         daemon_threads = True
         allow_reuse_address = True
         request_queue_size = 16
+
+        def server_bind(self):
+            # HTTPServer löst hier den Hostnamen auf; ohne DNS-Antwort dauert das über 30 s.
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address
 
     # The binding address is intentionally not configurable.
     return LocalServer(("127.0.0.1", port), Handler)
