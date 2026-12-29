@@ -80,9 +80,9 @@ def version_of(source):
 class Mode:
     """Gemeinsame Schritte; die Unterklassen kennen Orte und Installer."""
 
-    def __init__(self, old, new, path):
+    def __init__(self, old, new):
         self.old, self.new = old, new
-        self.env = {**os.environ, "PATH": path} if path else None
+        self.env = None
         self.token_value = None
         self.marker = None
 
@@ -221,6 +221,23 @@ class Mode:
         note(f"Erneutes Update {old} → {new}", "OK")
         self.finish()
 
+    def part_pythonwechsel(self, new, old):
+        """Alt mit 3.13 installiert, dann 3.13 entfernt: Die Umgebung zeigt ins Leere."""
+        before = self.python_version()
+        check(before != "3.14", f"Ausgangslage falsch: Python {before}")
+        self.use_only("3.14")
+        check(run(*self.sudo, self.python, "-V", ok=False).returncode != 0, "alte Umgebung läuft noch")
+        self.install_checked(self.new)
+        check(self.python_version() == "3.14", f"Umgebung nutzt Python {self.python_version()}")
+        note(f"Update {old} → {new}, Python {before} entfernt, nur noch 3.14", "OK", "Umgebung neu angelegt")
+
+    def python_version(self):
+        return run(*self.sudo, self.python, "-I", "-c",
+                   "import sys; print('%d.%d' % sys.version_info[:2])", show=False).stdout.strip()
+
+    def use_only(self, version):
+        self.env = {**os.environ, "PATH": keep_only(version)}
+
     def start_old(self, old):
         self.install_old(f"Neuinstallation {old}")
 
@@ -332,7 +349,7 @@ def main():
         raise SystemExit("Nur auf macOS-Rechnern von GitHub Actions. Hier nichts verändert.")
     parser = argparse.ArgumentParser()
     parser.add_argument("modus", choices=["unverwaltet", "verwaltet"])
-    parser.add_argument("teil", choices=["update", "haenger", "rueckweg"])
+    parser.add_argument("teil", choices=["update", "haenger", "rueckweg", "pythonwechsel"])
     parser.add_argument("--alt", type=pathlib.Path, required=True)
     parser.add_argument("--neu", type=pathlib.Path, required=True)
     parser.add_argument("--nur-diese-python", action="store_true")
@@ -340,9 +357,10 @@ def main():
     for path in (USER_ROOT, USER_DATA, SYSTEM_ROOT, SYSTEM_DATA):
         check(not path.exists(), f"{path} gibt es schon")
     running = f"{sys.version_info[0]}.{sys.version_info[1]}"
-    path = keep_only(running) if args.nur_diese_python else None
-    mode = {"unverwaltet": Unmanaged, "verwaltet": Managed}[args.modus](args.alt.resolve(), args.neu.resolve(), path)
-    mode.only_new_python = args.nur_diese_python
+    mode = {"unverwaltet": Unmanaged, "verwaltet": Managed}[args.modus](args.alt.resolve(), args.neu.resolve())
+    if args.nur_diese_python and args.teil != "pythonwechsel":  # dort erst nach der alten Installation
+        mode.use_only(running)
+        mode.only_new_python = True
     failed = False
     try:
         mode.main(args.teil)
