@@ -7,6 +7,8 @@ releases are tagged on `main` (gitflow).
 
 Safer updates and more visible protection of the stored data. Update by running
 the installer of the new tag again; the timeline and the access token are kept.
+This also repairs a 0.2.1 whose update stopped with `Bootstrap failed: 5`. Going
+back to 0.2.1 can need a second installer run (README, "Updating").
 
 ### Added
 - Both installers exclude the data directory (timeline and access token) from

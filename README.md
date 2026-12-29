@@ -114,6 +114,19 @@ from the new command line: repeat every option you used before (`--allow-app`,
 `--viewer-host`, …), otherwise its default applies. Check the result with
 `diagnose` and in the dashboard.
 
+If an update to 0.2.1 stopped with `Bootstrap failed: 5` and the agent no longer
+runs, install 0.2.2 over it; no cleanup is needed.
+
+To go back, run the installer of the older tag with the same options. 0.2.1 can
+stop with `Bootstrap failed: 5`; run the same command again. The timeline and
+the access token are kept. The managed installer of 0.2.1 does not find Python
+3.14 by itself; if no older version is installed, name it:
+
+```bash
+sudo MACSCOPE_PYTHON=/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14 \
+  bash install-managed.command install --user USER --viewer-host TARGET-MAC
+```
+
 ### Alternative: single user, unmanaged
 
 For testing in your own account. No sudo; the user can pause or quit it.
