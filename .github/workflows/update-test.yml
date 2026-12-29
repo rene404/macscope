@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: update-test-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   OLD_TAG: v0.2.1
 

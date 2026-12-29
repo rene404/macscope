@@ -11,7 +11,6 @@ import pathlib
 import platform
 import re
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -346,9 +345,6 @@ def main():
     mode.only_new_python = args.nur_diese_python
     failed = False
     try:
-        begun = time.monotonic()
-        socket.getfqdn("127.0.0.1")
-        print(f"Namensauflösung 127.0.0.1: {time.monotonic() - begun:.1f} s", flush=True)
         mode.main(args.teil)
     except Exception as error:  # noqa: BLE001 - Ergebnis soll immer in die Übersicht
         failed = True
