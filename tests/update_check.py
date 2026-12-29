@@ -173,7 +173,7 @@ class Mode:
         return self.verify(source, previous)
 
     def install_old(self, reason):
-        """0.2.1 kann am bekannten launchd-Fehler scheitern; dann hilft laut Doku ein weiterer Aufruf."""
+        """0.2.1 kann am bekannten launchd-Fehler scheitern; dann hilft ein weiterer Aufruf (README, „Updating“)."""
         previous = pid_of(self.agent)
         for attempt in range(1, 5):
             if self.install(self.old).returncode == 0:
@@ -206,15 +206,16 @@ class Mode:
         # Angehaltener Prozess: reagiert nicht auf SIGTERM, launchd wartet bis zum harten Ende.
         # Das macht das Zeitfenster von „Bootstrap failed: 5“ reproduzierbar.
         self.hang()
-        result = self.install(self.old)
-        failed = "Bootstrap failed" in result.stdout + result.stderr
-        note(f"Gegenprobe: {old} über einen hängenden Agenten", "Info",
-             "„Bootstrap failed“ wie erwartet" if failed else f"kein „Bootstrap failed“, Exit-Code {result.returncode}")
-        self.install_old(f"{old} danach wiederholt")
-        self.hang()
         started = time.monotonic()
         self.install_checked(self.new)
         note(f"{new} über einen hängenden Agenten installiert", "OK", f"{time.monotonic() - started:.0f} s")
+        self.hang()
+        result = self.install(self.old)
+        check(result.returncode != 0 and "Bootstrap failed" in result.stdout + result.stderr,
+              f"{old} sollte hier mit „Bootstrap failed“ scheitern, sonst prüft dieser Fall nichts")
+        note(f"Gegenprobe: {old} über einen hängenden Agenten", "Info", "„Bootstrap failed“ wie erwartet")
+        self.install_checked(self.new)
+        note(f"{new} direkt über das gescheiterte {old}", "OK", "Agent läuft wieder, Daten und Schlüssel unverändert")
 
     def part_rueckweg(self, new, old):
         self.install_checked(self.new)
@@ -229,9 +230,12 @@ class Mode:
         check(before != "3.14", f"Ausgangslage falsch: Python {before}")
         self.use_only("3.14")
         check(self.python.is_symlink() and not self.python.exists(), "alte Umgebung zeigt nicht ins Leere")
+        self.old_python = FRAMEWORK / "3.14" / "bin" / "python3.14"  # sonst scheitert schon die Suche nach Python
         result = self.install(self.old)
-        check(result.returncode != 0, f"{old} sollte hier scheitern, sonst prüft dieser Fall nichts")
-        note(f"Gegenprobe: {old} nach entferntem Python {before}", "Info", "scheitert wie erwartet")
+        output = result.stdout + result.stderr
+        check(result.returncode != 0 and "No such file or directory" in output and "venv/bin/python" in output,
+              f"{old} sollte an den toten Verweisen scheitern, sonst prüft dieser Fall nichts")
+        note(f"Gegenprobe: {old} nach entferntem Python {before}", "Info", "scheitert an den toten Verweisen, wie erwartet")
         self.install_checked(self.new)
         check(self.python_version() == "3.14", f"Umgebung nutzt Python {self.python_version()}")
         note(f"Update {old} → {new}, Python {before} entfernt, nur noch 3.14", "OK", "Umgebung neu angelegt")
@@ -274,10 +278,12 @@ class Managed(Mode):
     recorder = "system/local.macscope.recorder"
     watchdog = "system/local.macscope.watchdog"
     only_new_python = False
+    old_python = None  # 0.2.1 findet Python 3.14 nicht selbst
 
-    def install(self, source, user=None, admin=True):
-        return run("sudo", "/bin/bash", source / "install-managed.command", "install",
-                   "--user", user or os.environ["USER"], *(["--erlaube-admin"] if admin else []), ok=False)
+    def install(self, source):
+        chosen = [f"MACSCOPE_PYTHON={self.old_python}"] if self.old_python and source == self.old else []
+        return run("sudo", *chosen, "/bin/bash", source / "install-managed.command", "install",
+                   "--user", os.environ["USER"], "--erlaube-admin", ok=False)
 
     def verify_services(self):
         check(pid_of(self.recorder), "Aufzeichnungsdienst läuft nicht")
@@ -290,11 +296,7 @@ class Managed(Mode):
                   f"{old} sollte ohne Python 3.11–3.13 abbrechen")
             note(f"Gegenprobe: {old} nur mit Python 3.14", "Info", "findet kein Python, wie erwartet")
             # Ausgangslage trotzdem herstellen, mit ausdrücklich gewähltem Python.
-            real = self.install
-            self.install = lambda source: real(source) if source == self.new else run(
-                "sudo", f"MACSCOPE_PYTHON={FRAMEWORK}/3.14/bin/python3.14", "/bin/bash",
-                source / "install-managed.command", "install", "--user", os.environ["USER"],
-                "--erlaube-admin", ok=False)
+            self.old_python = FRAMEWORK / "3.14" / "bin" / "python3.14"
         result = run("sudo", "/bin/bash", self.new / "install-managed.command", "install",
                      "--user", os.environ["USER"], ok=False)
         check(result.returncode != 0 and "ist Administrator" in result.stdout + result.stderr,
