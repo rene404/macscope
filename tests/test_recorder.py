@@ -69,6 +69,25 @@ class HandleTests(unittest.TestCase):
                                        message="m")["status"], 400, status)
         self.assertEqual(self.store.command(command_id)["status"], "terminated")
 
+    def test_request_id_is_checked_and_errors_are_not_remembered(self):
+        recent = recorder.RecentWrites(size=2)
+
+        def call(request_id, op="event", **args):
+            return handle(self.store, lambda: TOKEN, {"op": op, "args": args, "id": request_id}, recent)
+        for bad in ("", 5, "x" * 65, ["a"]):
+            self.assertEqual(call(bad, kind="a")["status"], 400, bad)
+        self.assertEqual(call("1", kind="")["status"], 400)
+        first = call("1", kind="a.one")  # nach einem Fehler gilt die Kennung nicht als erledigt
+        self.assertTrue(first["ok"])
+        self.assertEqual(call("1", kind="a.one"), first)
+        self.assertEqual(call("1", op=["event"])["status"], 400)
+        call("2", kind="a.two")
+        call("3", kind="a.three")  # verdrängt "1"
+        self.assertNotEqual(call("1", kind="a.one"), first)
+        self.assertEqual(len(self.store.events(limit=9)["events"]), 4)
+        # Agent vor dieser Version: ohne Kennung wird immer geschrieben.
+        self.assertTrue(self.call("event", kind="a.old")["ok"])
+
     def test_round_trip_ping_and_token(self):
         self.assertTrue(self.call("event", kind="app.launched", app={"name": "A", "bundle_id": "a", "pid": 1})["ok"])
         events = self.call("events", limit=5)["result"]["events"]
@@ -222,6 +241,70 @@ class SocketTests(unittest.TestCase):
             thread.join(10)
         self.assertEqual(sorted(self.kinds()),
                          sorted([f"old.{i}" for i in range(20)] + [f"new.{i}" for i in range(8)]))
+
+    def lose_responses(self, server, count):
+        """Die nächsten ``count`` Antworten gehen verloren, nachdem der Dienst geschrieben hat."""
+        lost = []
+        original = recorder._Handler._send
+
+        def send(handler, response):
+            if handler.server is server and len(lost) < count:
+                lost.append(response)
+                return False  # Verbindung endet ohne Antwort
+            return original(handler, response)
+        return patch.object(recorder._Handler, "_send", send)
+
+    def test_lost_response_does_not_store_twice(self):
+        server = self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        app = {"name": "A", "bundle_id": "a", "pid": 1, "launched_at": 1.0}
+        remote.event("a.first")  # ab hier besteht eine Verbindung, die einmal neu aufgebaut wird
+        with self.lose_responses(server, 1):
+            self.assertIsInstance(remote.event("a.second"), int)
+        self.assertEqual(self.kinds(), ["a.second", "a.first"])
+        with self.lose_responses(server, 1):
+            command_id = remote.create_command(app)
+        with self.lose_responses(server, 1):
+            remote.set_command(command_id, "requested", "m")
+        self.assertEqual(self.store.command(command_id)["status"], "requested")
+        self.assertEqual(self.kinds(), ["action.requested", "action.queued", "a.second", "a.first"])
+
+    def test_buffered_event_that_was_stored_is_not_stored_again(self):
+        server = self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        with self.lose_responses(server, 1):
+            self.assertIsNone(remote.event("a.first"))  # erste Verbindung: kein zweiter Versuch
+        self.assertEqual(remote.pending(), 1)
+        remote.event("a.second")
+        self.assertEqual(remote.pending(), 0)
+        self.assertEqual(self.kinds(), ["a.second", "a.first"])
+
+    def test_retry_waits_for_a_write_still_running(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=0.3)
+        self.addCleanup(remote.close)
+        remote.event("a.first")
+        release, write = threading.Event(), self.store.event
+
+        def slow(**args):
+            release.wait(10)
+            return write(**args)
+        with patch.object(self.store, "event", side_effect=slow):
+            self.assertIsNone(remote.event("a.slow"))  # beide Versuche laufen in die Zeitgrenze
+            release.set()
+            remote.timeout = 5
+            remote.event("a.last")
+        self.assertEqual(self.kinds(), ["a.last", "a.slow", "a.first"])
+
+    def test_equal_events_are_stored_separately(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        remote.event("a.same", timestamp=1000.0)
+        remote.event("a.same", timestamp=1000.0)
+        self.assertEqual(self.kinds(), ["a.same", "a.same"])
 
     def test_reconnects_after_recorder_restart(self):
         server = self.serve()

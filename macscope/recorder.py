@@ -10,6 +10,9 @@ Aufbewahrungsfrist. Der Benutzer kann so seinen Verlauf nicht mehr löschen oder
 
 Protokoll: eine JSON-Zeile je Anfrage ``{"op": …, "args": {…}}`` und je Antwort
 ``{"ok": true, "result": …}`` bzw. ``{"ok": false, "error": …, "status": …}``.
+Schreibende Anfragen tragen zusätzlich ``"id"``: Kommt dieselbe Kennung noch einmal, weil
+die Antwort verloren ging, liefert der Dienst das frühere Ergebnis, statt erneut zu
+schreiben (#47). Das Feld steht neben ``args``, damit ein Dienst älterer Version es übergeht.
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ import json
 import logging
 import os
 import pwd
+import secrets
 import socket
 import socketserver
 import stat
@@ -45,6 +49,8 @@ OPERATIONS = {
     "token": frozenset(),
     "ping": frozenset(),
 }
+# Operationen, deren Wiederholung einen zweiten Eintrag oder einen Fehler ergäbe.
+WRITES = frozenset({"event", "create_command", "set_command"})
 log = logging.getLogger(__name__)
 
 
@@ -102,12 +108,48 @@ def _validate(op, args):
             raise ValueError("Ungültiger Auftragsstatus.")
 
 
-def handle(store, token, request) -> dict:
-    """Eine Anfrage ausführen; nur Operationen und Argumente aus ``OPERATIONS``."""
+class RecentWrites:
+    """Ergebnisse der letzten Schreibvorgänge nach Kennung, nur im Speicher.
+
+    Nach einem Neustart des Dienstes ist die Liste leer: Ein Eintrag, der gespeichert, aber
+    vor dem Neustart nicht mehr bestätigt wurde, kann dann doch doppelt entstehen.
+    """
+
+    def __init__(self, size=4096):
+        self._size, self._lock = size, threading.Lock()
+        self._responses = collections.OrderedDict()
+
+    def once(self, key, write) -> dict:
+        # Die Sperre gilt auch während des Schreibens: Eine Wiederholung kann eintreffen,
+        # während der erste Versuch noch läuft, und muss dessen Ergebnis abwarten.
+        with self._lock:
+            if key in self._responses:
+                return self._responses[key]
+            response = write()
+            if response["ok"]:  # Fehler nicht merken, die Wiederholung soll es neu versuchen
+                self._responses[key] = response
+                if len(self._responses) > self._size:
+                    self._responses.popitem(last=False)
+            return response
+
+
+def handle(store, token, request, recent=None) -> dict:
+    """Eine Anfrage ausführen, Schreibvorgänge mit bekannter Kennung nur einmal."""
+    if isinstance(request, dict) and request.get("id") is not None:
+        op, request_id = request.get("op"), request["id"]
+        if not isinstance(request_id, str) or not 0 < len(request_id) <= 64:
+            return {"ok": False, "error": "Ungültige Kennung.", "status": 400}
+        if recent is not None and isinstance(op, str) and op in WRITES:
+            return recent.once((op, request_id), lambda: _execute(store, token, request))
+    return _execute(store, token, request)
+
+
+def _execute(store, token, request) -> dict:
+    """Nur Operationen und Argumente aus ``OPERATIONS``."""
     if not isinstance(request, dict):
         return {"ok": False, "error": "Ungültige Anfrage.", "status": 400}
     op, args = request.get("op"), request.get("args", {})
-    if op not in OPERATIONS or not isinstance(args, dict) or set(args) - OPERATIONS[op]:
+    if not isinstance(op, str) or op not in OPERATIONS or not isinstance(args, dict) or set(args) - OPERATIONS[op]:
         return {"ok": False, "error": "Unbekannte Operation.", "status": 400}
     try:
         _validate(op, args)
@@ -168,7 +210,7 @@ class _Handler(socketserver.StreamRequestHandler):
             except ValueError:
                 self._send({"ok": False, "error": "Ungültiges JSON.", "status": 400})
                 return
-            if not self._send(handle(self.server.store, self.server.token, request)):
+            if not self._send(handle(self.server.store, self.server.token, request, self.server.recent)):
                 return
 
     def _send(self, response) -> bool:
@@ -186,6 +228,7 @@ class RecorderServer(socketserver.ThreadingUnixStreamServer):
     def __init__(self, path: Path, store, token, allowed_uids, owner=None):
         self.store, self.token, self.allowed_uids = store, token, frozenset(allowed_uids)
         self.connections, self.connections_lock = set(), threading.Lock()
+        self.recent = RecentWrites()
         path = Path(path)
         if path.is_symlink() or (path.exists() and not stat.S_ISSOCK(path.lstat().st_mode)):
             raise ValueError(f"{path} ist kein Socket.")
@@ -263,8 +306,11 @@ class RemoteStore:
                     raise RecorderUnavailable() from None
                 reused = False
 
-    def _call(self, op, **args):
-        payload = json.dumps({"op": op, "args": args}).encode() + b"\n"
+    def _call(self, op, _request_id=None, **args):
+        request = {"op": op, "args": args}
+        if op in WRITES:
+            request["id"] = _request_id or secrets.token_hex(16)
+        payload = json.dumps(request).encode() + b"\n"
         with self._lock:
             response = self._exchange(payload)
         if not isinstance(response, dict):
@@ -276,10 +322,10 @@ class RemoteStore:
             raise ValueError(message)
         raise ServiceError(message, int(response.get("status") or 500))
 
-    def _send_event(self, kind, app, details, timestamp):
+    def _send_event(self, request_id, kind, app, details, timestamp):
         # Ohne Details das Feld weglassen statt null zu senden.
         extra = {} if details is None else {"details": details}
-        return self._call("event", kind=kind, app=app, timestamp=timestamp, **extra)
+        return self._call("event", request_id, kind=kind, app=app, timestamp=timestamp, **extra)
 
     def _flush(self):
         while self._pending:
@@ -287,7 +333,7 @@ class RemoteStore:
                 self._send_event(*self._pending[0])
             except ValueError:
                 # Vom Dienst abgelehnt: verwerfen, sonst blockiert es den Puffer dauerhaft.
-                log.warning("Gepuffertes Ereignis %s abgelehnt und verworfen", self._pending[0][0])
+                log.warning("Gepuffertes Ereignis %s abgelehnt und verworfen", self._pending[0][1])
                 self._rejected += 1
             self._pending.popleft()
 
@@ -314,15 +360,17 @@ class RemoteStore:
 
     def event(self, kind, app=None, details=None, timestamp=None):
         timestamp = time.time() if timestamp is None else timestamp
+        # Dieselbe Kennung beim Nachtragen: Vielleicht kam das Ereignis an und nur die Antwort nicht.
+        request_id = secrets.token_hex(16)
         with self._event_lock:
             try:
                 self._flush()
-                return self._send_event(kind, app, details, timestamp)
+                return self._send_event(request_id, kind, app, details, timestamp)
             except RecorderUnavailable:
                 if len(self._pending) == self._pending.maxlen:
                     log.warning("Puffer voll: ältestes nicht gespeichertes Ereignis verworfen")
                     self._overflow += 1
-                self._pending.append((kind, app, details, timestamp))
+                self._pending.append((request_id, kind, app, details, timestamp))
                 return None
             except (ValueError, ServiceError):
                 self._rejected += 1  # nicht gespeichert und nicht gepuffert

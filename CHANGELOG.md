@@ -13,6 +13,9 @@ releases are tagged on `main` (gitflow).
 ### Fixed
 - Managed mode: events reported at the same moment after a recorder outage could
   store one buffered event twice and lose another.
+- Managed mode: an event or command is no longer stored twice when the recorder
+  saved it but its answer was lost (#47). Exception: the recorder restarts
+  between saving and the repeated request.
 
 ## [0.2.2] — 2026-12-29
 
