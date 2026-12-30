@@ -112,6 +112,19 @@ def main():
                 page.locator("#filevault").wait_for(state="visible", timeout=15000)
                 page.unroute("**/api/status")
                 page.locator("#filevault").wait_for(state="hidden", timeout=15000)
+                # Aufzeichnungsdienst: ohne Dienst (Demo) kein Hinweis, Puffer und Verlust werden genannt
+                assert page.locator("#recorder").is_hidden()
+                def failing_recorder(route):
+                    response = route.fetch()
+                    route.fulfill(response=response, json={**response.json(), "recorder":{
+                        "reachable":False, "pending":3, "buffer":1000, "dropped_overflow":1, "dropped_rejected":0}})
+                page.route("**/api/status", failing_recorder)
+                page.locator("#recorder").wait_for(state="visible", timeout=15000)
+                notice = page.locator("#recorder").inner_text()
+                for part in ("nicht erreichbar", "3 Ereignisse", "verloren: 1 Ereignis "):
+                    assert part in notice, notice
+                page.unroute("**/api/status")
+                page.locator("#recorder").wait_for(state="hidden", timeout=15000)
                 # Live-Bild (Viewer-Naht, Demo-Backend)
                 page.wait_for_function("document.querySelector('#viewerState').textContent === 'Bereit'")
                 assert page.locator("#viewerReason").is_hidden()

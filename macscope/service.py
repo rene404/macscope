@@ -110,6 +110,7 @@ class Service:
             self._updated = time.monotonic()
 
     def status(self):
+        health = getattr(self.store, "health", None)  # nur RemoteStore (verwalteter Modus)
         with self._lock:
             age = time.monotonic() - self._updated if self._updated else None
             return {
@@ -125,6 +126,7 @@ class Service:
                                                 if self.remote_tools.matches(app.get("bundle_id"), app.get("name"))}),
                 "retention_days": self.store.retention_days,
                 "filevault": self._filevault(),
+                "recorder": health() if health else None,
                 "scope": "Anwendungen der angemeldeten Benutzersitzung",
             }
 
