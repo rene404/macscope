@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from macscope import managed, recorder
 from macscope.recorder import RecorderServer, RecorderUnavailable, RemoteStore, handle
@@ -173,6 +174,55 @@ class SocketTests(unittest.TestCase):
         self.assertEqual(remote.pending(), 0)
         self.assertEqual(self.kinds(), ["system.wake", "system.sleep"])
 
+    def test_health_counts_pending_and_lost_events(self):
+        remote = RemoteStore(self.socket, timeout=1, buffer=2)
+        self.addCleanup(remote.close)
+        self.assertEqual(remote.health(), {"reachable": True, "pending": 0, "buffer": 2,
+                                           "dropped_overflow": 0, "dropped_rejected": 0})
+        remote.event("a.lost")
+        remote.event("a.bad", details="kaputt")
+        with self.assertLogs("macscope.recorder", "WARNING"):
+            remote.event("a.kept")
+        self.assertEqual(remote.health(), {"reachable": False, "pending": 2, "buffer": 2,
+                                           "dropped_overflow": 1, "dropped_rejected": 0})
+        self.serve()
+        with self.assertLogs("macscope.recorder", "WARNING"):
+            remote.event("a.new")
+        with self.assertRaises(ValueError):
+            remote.event("")  # direkt abgelehnt: zählt ebenfalls als verloren
+        self.assertEqual(remote.health(), {"reachable": True, "pending": 0, "buffer": 2,
+                                           "dropped_overflow": 1, "dropped_rejected": 2})
+        self.assertEqual(self.kinds(), ["a.new", "a.kept"])
+
+    def test_event_lost_to_a_recorder_error_is_counted(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        with patch.object(self.store, "event", side_effect=OSError("Platte voll")), \
+                self.assertLogs("macscope.recorder", "ERROR"), self.assertRaises(ServiceError):
+            remote.event("a.one")
+        self.assertEqual(remote.health()["dropped_rejected"], 1)
+        self.assertTrue(remote.health()["reachable"])
+
+    def test_parallel_events_flush_the_buffer_once(self):
+        remote = RemoteStore(self.socket, timeout=5)
+        self.addCleanup(remote.close)
+        for index in range(20):
+            remote.event(f"old.{index}")
+        self.serve()
+        start = threading.Barrier(8)
+
+        def write(index):
+            start.wait(5)
+            remote.event(f"new.{index}")
+        threads = [threading.Thread(target=write, args=(index,)) for index in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        self.assertEqual(sorted(self.kinds()),
+                         sorted([f"old.{i}" for i in range(20)] + [f"new.{i}" for i in range(8)]))
+
     def test_reconnects_after_recorder_restart(self):
         server = self.serve()
         remote = RemoteStore(self.socket, timeout=1)
@@ -229,6 +279,9 @@ class ServiceWithRecorderTests(unittest.TestCase):
             service.request_quit(5, "a.b", 2.0)  # nicht mehr „läuft bereits“, sondern 503
         service.record("app.activated", app)
         self.assertEqual(remote.pending(), 1)
+        recorder_state = service.status()["recorder"]
+        self.assertEqual((recorder_state["reachable"], recorder_state["pending"]), (False, 1))
+        self.assertIsNone(Service(self.store).status()["recorder"])  # unverwaltet: kein Dienst
         with self.assertLogs("macscope.service", level="WARNING"):
             service.close()
 

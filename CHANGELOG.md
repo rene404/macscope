@@ -3,6 +3,17 @@
 All notable changes to MacScope (called tidemark until 0.2.1). Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
 
+## [Unreleased]
+
+### Added
+- Managed mode: the dashboard and `/api/status` show when the recorder service
+  is unreachable, how many events are waiting in the agent's memory and how many
+  were lost since the agent started (#49).
+
+### Fixed
+- Managed mode: events reported at the same moment after a recorder outage could
+  store one buffered event twice and lose another.
+
 ## [0.2.2] — 2026-12-29
 
 Safer updates and more visible protection of the stored data. Update by running

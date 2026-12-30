@@ -214,7 +214,8 @@ class RemoteStore:
 
     Ist der Dienst kurz weg (Neustart), puffert ``event`` bis zu ``buffer`` Ereignisse
     mit ihrem ursprünglichen Zeitpunkt und schreibt sie beim nächsten Erfolg nach.
-    Lesende Aufrufe melden ``RecorderUnavailable`` (HTTP 503).
+    Lesende Aufrufe melden ``RecorderUnavailable`` (HTTP 503). ``health`` macht Puffer und
+    Verluste sichtbar (#49); die Zähler gelten seit dem Start des Agenten.
     """
 
     def __init__(self, path=None, timeout=5.0, buffer=1000, retention_days=30):
@@ -223,6 +224,11 @@ class RemoteStore:
         self._lock = threading.Lock()
         self._sock = self._file = None
         self._pending = collections.deque(maxlen=buffer)
+        # Ereignisse kommen aus mehreren Threads. Ohne Sperre schriebe jeder denselben
+        # gepufferten Eintrag nach und entfernte danach einen anderen.
+        self._event_lock = threading.Lock()
+        self._reachable = True
+        self._overflow = self._rejected = 0
 
     def _close(self):
         for item in (self._file, self._sock):
@@ -246,11 +252,14 @@ class RemoteStore:
                 line = self._file.readline(MAX_RESPONSE + 1)
                 if not line or len(line) > MAX_RESPONSE:
                     raise ConnectionError("Antwort fehlt oder zu groß")
-                return json.loads(line)
+                response = json.loads(line)
+                self._reachable = True
+                return response
             except (OSError, ValueError):
                 self._close()
                 # Nur eine gealterte Verbindung einmal neu aufbauen, sonst aufgeben.
                 if not reused or attempt:
+                    self._reachable = False
                     raise RecorderUnavailable() from None
                 reused = False
 
@@ -279,6 +288,7 @@ class RemoteStore:
             except ValueError:
                 # Vom Dienst abgelehnt: verwerfen, sonst blockiert es den Puffer dauerhaft.
                 log.warning("Gepuffertes Ereignis %s abgelehnt und verworfen", self._pending[0][0])
+                self._rejected += 1
             self._pending.popleft()
 
     def wait(self, seconds=30.0, interval=1.0, sleep=time.sleep):
@@ -297,16 +307,26 @@ class RemoteStore:
     def pending(self) -> int:
         return len(self._pending)
 
+    def health(self) -> dict:
+        """Zustand für ``/api/status``; ohne Sperre, damit ein hängender Dienst nicht aufhält."""
+        return {"reachable": self._reachable, "pending": len(self._pending), "buffer": self._pending.maxlen,
+                "dropped_overflow": self._overflow, "dropped_rejected": self._rejected}
+
     def event(self, kind, app=None, details=None, timestamp=None):
         timestamp = time.time() if timestamp is None else timestamp
-        try:
-            self._flush()
-            return self._send_event(kind, app, details, timestamp)
-        except RecorderUnavailable:
-            if len(self._pending) == self._pending.maxlen:
-                log.warning("Puffer voll: ältestes nicht gespeichertes Ereignis verworfen")
-            self._pending.append((kind, app, details, timestamp))
-            return None
+        with self._event_lock:
+            try:
+                self._flush()
+                return self._send_event(kind, app, details, timestamp)
+            except RecorderUnavailable:
+                if len(self._pending) == self._pending.maxlen:
+                    log.warning("Puffer voll: ältestes nicht gespeichertes Ereignis verworfen")
+                    self._overflow += 1
+                self._pending.append((kind, app, details, timestamp))
+                return None
+            except (ValueError, ServiceError):
+                self._rejected += 1  # nicht gespeichert und nicht gepuffert
+                raise
 
     def events(self, **args):
         return self._call("events", **args)

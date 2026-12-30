@@ -181,6 +181,19 @@ async function openViewer(mode, button) {
     loadViewer().catch(() => {});
   } finally { button.disabled = false; renderViewer(); }
 }
+// Aufzeichnungsdienst (verwalteter Modus): Puffer und verlorene Ereignisse, leer = alles gespeichert
+function recorderText(state) {
+  if (!state) return "";
+  const parts = [];
+  const events = n => n === 1 ? "1 Ereignis" : n + " Ereignisse";
+  if (!state.reachable) parts.push("Der Aufzeichnungsdienst ist nicht erreichbar.");
+  if (state.pending) parts.push("Noch nicht gespeichert: " + events(state.pending) + " (Platz für " + state.buffer
+    + "). Nachgetragen wird, sobald der Dienst antwortet und ein neues Ereignis eintrifft.");
+  const lost = state.dropped_overflow + state.dropped_rejected;
+  if (lost) parts.push("Seit dem Agent-Start verloren: " + events(lost) + " (Puffer voll: " + state.dropped_overflow
+    + ", nicht angenommen: " + state.dropped_rejected + "). Der Verlauf hat Lücken.");
+  return parts.join(" ");
+}
 async function poll() {
   if (busy || !token) return;
   busy = true;
@@ -197,6 +210,9 @@ async function poll() {
     $("demo").hidden = !status.demo; $("paused").hidden = !status.paused;
     $("offline").hidden = status.agent_online;
     $("filevault").hidden = status.filevault !== "off";  // „unknown“ ist kein Befund
+    const recorder = recorderText(status.recorder);
+    $("recorder").hidden = !recorder;
+    if ($("recorder").textContent !== recorder) $("recorder").textContent = recorder;
     const tools = status.remote_tools_running || [];
     $("remoteTool").hidden = tools.length === 0;
     $("remoteTool").textContent = "Fernwartungs-Werkzeug läuft: " + tools.join(", ")
