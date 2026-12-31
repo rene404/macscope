@@ -40,7 +40,13 @@ Im verwalteten Modus:
   Ereignisse lesen, Auftrag anlegen/fortschreiben/lesen, Aufräumen (nur nach
   Aufbewahrungsfrist) und Schlüssel holen. **Löschen gibt es nicht.** Ist der Dienst
   kurz weg, puffert der Agent bis zu 1000 Ereignisse mit Originalzeit und schreibt sie
-  nach; das Dashboard meldet solange `503`. Beim Start wartet der Agent bis zu 30 s
+  nach; das Dashboard meldet solange `503` und zeigt, wie viele Ereignisse warten und
+  wie viele seit dem Agent-Start verloren gingen (Puffer voll oder vom Dienst nicht
+  angenommen). Endet der Agent selbst, ist der Puffer weg; das zählt niemand.
+  Jeder Schreibvorgang trägt eine Kennung, damit eine Wiederholung nach verlorener
+  Antwort nichts doppelt speichert (#47); nach einem Neustart des Dienstes kennt er
+  ältere Kennungen nicht mehr. Textfelder über 1000 Zeichen kürzt der Agent vor dem
+  Senden. Beim Start wartet der Agent bis zu 30 s
   auf den Dienst, sonst beendet er sich mit 75 und launchd versucht es erneut. Der
   Wächter lädt den Dienst nach, falls er entladen wurde.
 - **Time Machine:** Der Installer schließt `MacScope-Data` bei jeder Installation und

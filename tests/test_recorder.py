@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from macscope import managed, recorder
 from macscope.recorder import RecorderServer, RecorderUnavailable, RemoteStore, handle
@@ -67,6 +68,25 @@ class HandleTests(unittest.TestCase):
             self.assertEqual(self.call("set_command", command_id=command_id, status=status,
                                        message="m")["status"], 400, status)
         self.assertEqual(self.store.command(command_id)["status"], "terminated")
+
+    def test_request_id_is_checked_and_errors_are_not_remembered(self):
+        recent = recorder.RecentWrites(size=2)
+
+        def call(request_id, op="event", **args):
+            return handle(self.store, lambda: TOKEN, {"op": op, "args": args, "id": request_id}, recent)
+        for bad in ("", 5, "x" * 65, ["a"]):
+            self.assertEqual(call(bad, kind="a")["status"], 400, bad)
+        self.assertEqual(call("1", kind="")["status"], 400)
+        first = call("1", kind="a.one")  # nach einem Fehler gilt die Kennung nicht als erledigt
+        self.assertTrue(first["ok"])
+        self.assertEqual(call("1", kind="a.one"), first)
+        self.assertEqual(call("1", op=["event"])["status"], 400)
+        call("2", kind="a.two")
+        call("3", kind="a.three")  # verdrängt "1"
+        self.assertNotEqual(call("1", kind="a.one"), first)
+        self.assertEqual(len(self.store.events(limit=9)["events"]), 4)
+        # Agent vor dieser Version: ohne Kennung wird immer geschrieben.
+        self.assertTrue(self.call("event", kind="a.old")["ok"])
 
     def test_round_trip_ping_and_token(self):
         self.assertTrue(self.call("event", kind="app.launched", app={"name": "A", "bundle_id": "a", "pid": 1})["ok"])
@@ -173,6 +193,212 @@ class SocketTests(unittest.TestCase):
         self.assertEqual(remote.pending(), 0)
         self.assertEqual(self.kinds(), ["system.wake", "system.sleep"])
 
+    def test_health_counts_pending_and_lost_events(self):
+        remote = RemoteStore(self.socket, timeout=1, buffer=2)
+        self.addCleanup(remote.close)
+        self.assertEqual(remote.health(), {"reachable": True, "pending": 0, "buffer": 2,
+                                           "dropped_overflow": 0, "dropped_rejected": 0})
+        remote.event("a.lost")
+        remote.event("a.bad", details="kaputt")
+        with self.assertLogs("macscope.recorder", "WARNING"):
+            remote.event("a.kept")
+        self.assertEqual(remote.health(), {"reachable": False, "pending": 2, "buffer": 2,
+                                           "dropped_overflow": 1, "dropped_rejected": 0})
+        self.serve()
+        with self.assertLogs("macscope.recorder", "WARNING"):
+            remote.event("a.new")
+        with self.assertRaises(ValueError):
+            remote.event("")  # direkt abgelehnt: zählt ebenfalls als verloren
+        self.assertEqual(remote.health(), {"reachable": True, "pending": 0, "buffer": 2,
+                                           "dropped_overflow": 1, "dropped_rejected": 2})
+        self.assertEqual(self.kinds(), ["a.new", "a.kept"])
+
+    def test_event_lost_to_a_recorder_error_is_counted(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        with patch.object(self.store, "event", side_effect=OSError("Platte voll")), \
+                self.assertLogs("macscope.recorder", "ERROR"), self.assertRaises(ServiceError):
+            remote.event("a.one")
+        self.assertEqual(remote.health()["dropped_rejected"], 1)
+        self.assertTrue(remote.health()["reachable"])
+
+    def test_parallel_events_flush_the_buffer_once(self):
+        remote = RemoteStore(self.socket, timeout=5)
+        self.addCleanup(remote.close)
+        for index in range(20):
+            remote.event(f"old.{index}")
+        self.serve()
+        start = threading.Barrier(8)
+
+        def write(index):
+            start.wait(5)
+            remote.event(f"new.{index}")
+        threads = [threading.Thread(target=write, args=(index,)) for index in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        self.assertEqual(sorted(self.kinds()),
+                         sorted([f"old.{i}" for i in range(20)] + [f"new.{i}" for i in range(8)]))
+
+    def lose_responses(self, server, count):
+        """Die nächsten ``count`` Antworten gehen verloren, nachdem der Dienst geschrieben hat."""
+        lost = []
+        original = recorder._Handler._send
+
+        def send(handler, response):
+            if handler.server is server and len(lost) < count:
+                lost.append(response)
+                return False  # Verbindung endet ohne Antwort
+            return original(handler, response)
+        return patch.object(recorder._Handler, "_send", send)
+
+    def test_lost_response_does_not_store_twice(self):
+        server = self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        app = {"name": "A", "bundle_id": "a", "pid": 1, "launched_at": 1.0}
+        remote.event("a.first")  # ab hier besteht eine Verbindung, die einmal neu aufgebaut wird
+        with self.lose_responses(server, 1):
+            self.assertIsInstance(remote.event("a.second"), int)
+        self.assertEqual(self.kinds(), ["a.second", "a.first"])
+        with self.lose_responses(server, 1):
+            command_id = remote.create_command(app)
+        with self.lose_responses(server, 1):
+            remote.set_command(command_id, "requested", "m")
+        self.assertEqual(self.store.command(command_id)["status"], "requested")
+        self.assertEqual(self.kinds(), ["action.requested", "action.queued", "a.second", "a.first"])
+
+    def test_buffered_event_that_was_stored_is_not_stored_again(self):
+        server = self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        with self.lose_responses(server, 1):
+            self.assertIsNone(remote.event("a.first"))  # erste Verbindung: kein zweiter Versuch
+        self.assertEqual(remote.pending(), 1)
+        remote.event("a.second")
+        self.assertEqual(remote.pending(), 0)
+        self.assertEqual(self.kinds(), ["a.second", "a.first"])
+
+    def test_retry_waits_for_a_write_still_running(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=0.3)
+        self.addCleanup(remote.close)
+        remote.event("a.first")
+        release, write = threading.Event(), self.store.event
+
+        def slow(**args):
+            release.wait(10)
+            return write(**args)
+        with patch.object(self.store, "event", side_effect=slow):
+            self.assertIsNone(remote.event("a.slow"))  # beide Versuche laufen in die Zeitgrenze
+            release.set()
+            remote.timeout = 5
+            remote.event("a.last")
+        self.assertEqual(self.kinds(), ["a.last", "a.slow", "a.first"])
+
+    def test_equal_events_are_stored_separately(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        remote.event("a.same", timestamp=1000.0)
+        remote.event("a.same", timestamp=1000.0)
+        self.assertEqual(self.kinds(), ["a.same", "a.same"])
+
+    def test_long_text_is_shortened_and_recording_continues(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        for length in (recorder.MAX_REQUEST + 1000, 300_000):
+            app = {"name": "\U0001f600" * length, "bundle_id": "b" * length, "pid": 1, "launched_at": 1.0}
+            remote.event("a.long", app, {"path": "p" * length, "message": "\0" * length, "list": ["x" * length]})
+            remote.create_command(app)
+            remote.event("a.next")
+        self.assertEqual(self.kinds(), ["a.next", "action.queued", "a.long"] * 2)
+        stored = self.store.events(limit=9)["events"][-1]
+        self.assertEqual(stored["app_name"], "\U0001f600" * (recorder.MAX_TEXT - 1) + "…")
+        self.assertEqual({len(stored["details"][key]) for key in ("path", "message")}, {recorder.MAX_TEXT})
+        self.assertEqual(remote.health(), {"reachable": True, "pending": 0, "buffer": 1000,
+                                           "dropped_overflow": 0, "dropped_rejected": 0})
+
+    def test_text_is_shortened_only_above_the_limit(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        remote.event("a.text", details={"fits": "x" * 1000, "long": "x" * 1001})
+        details = self.store.events(limit=1)["events"][0]["details"]
+        self.assertEqual(details, {"fits": "x" * 1000, "long": "x" * 999 + "…"})
+
+    def test_largest_event_fits_into_a_request(self):
+        # Fünf volle Textfelder aus Zeichen, die im JSON am meisten Platz brauchen.
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        text = "\U0001f600" * 5000
+        remote.event("a.full", {"name": text, "bundle_id": text, "pid": 1},
+                     {"path": text, "message": text, "reason": text})
+        self.assertEqual(self.kinds(), ["a.full"])
+
+    def test_request_size_limit_is_exact(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        request_id = "i" * 32
+
+        def details(padding):
+            return {"text": "x" * padding}
+        empty = json.dumps({"op": "event", "args": {"kind": "a.size", "details": details(0)}, "id": request_id})
+        room = recorder.MAX_REQUEST - len(empty) - 1  # 1 = Zeilenende
+        remote._call("event", request_id, kind="a.size", details=details(room))
+        self.assertEqual(self.kinds(), ["a.size"])
+        with self.assertRaises(ServiceError) as caught:
+            remote._call("event", request_id, kind="a.size", details=details(room + 1))
+        self.assertEqual(caught.exception.status, 413)
+        self.assertTrue(remote.health()["reachable"])
+
+    def test_recorder_error_keeps_the_buffer(self):
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        remote.event("a.waiting")
+        self.serve()
+        with patch.object(self.store, "event", side_effect=OSError("Platte voll")), \
+                self.assertLogs("macscope.recorder", "ERROR"), self.assertRaises(ServiceError):
+            remote.event("a.lost")
+        self.assertEqual((remote.pending(), remote.health()["dropped_rejected"]), (1, 1))
+        remote.event("a.next")
+        self.assertEqual(self.kinds(), ["a.next", "a.waiting"])
+
+    def test_long_text_from_an_outage_does_not_block_the_buffer(self):
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        remote.event("a.long", details={"path": "p" * 300_000})
+        self.serve()
+        remote.event("a.next")
+        self.assertEqual(self.kinds(), ["a.next", "a.long"])
+
+    def test_request_that_stays_too_large_is_counted_and_not_sent(self):
+        many = {str(index): "x" * 900 for index in range(100)}
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        self.serve()
+        with self.assertRaises(ServiceError) as caught:
+            remote.event("a.many", details=many)
+        self.assertEqual(caught.exception.status, 413)
+        remote.event("a.next")
+        self.assertEqual(self.kinds(), ["a.next"])
+        self.assertEqual((remote.health()["reachable"], remote.health()["dropped_rejected"]), (True, 1))
+
+    def test_buffered_event_refused_as_too_large_is_dropped(self):
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        remote.event("a.refused", details={"path": "p" * 900})
+        self.serve()
+        with patch.object(recorder, "MAX_REQUEST", 500), self.assertLogs("macscope.recorder", "WARNING"):
+            remote.event("a.next")
+        self.assertEqual(self.kinds(), ["a.next"])
+        self.assertEqual((remote.pending(), remote.health()["dropped_rejected"]), (0, 1))
+
     def test_reconnects_after_recorder_restart(self):
         server = self.serve()
         remote = RemoteStore(self.socket, timeout=1)
@@ -229,6 +455,9 @@ class ServiceWithRecorderTests(unittest.TestCase):
             service.request_quit(5, "a.b", 2.0)  # nicht mehr „läuft bereits“, sondern 503
         service.record("app.activated", app)
         self.assertEqual(remote.pending(), 1)
+        recorder_state = service.status()["recorder"]
+        self.assertEqual((recorder_state["reachable"], recorder_state["pending"]), (False, 1))
+        self.assertIsNone(Service(self.store).status()["recorder"])  # unverwaltet: kein Dienst
         with self.assertLogs("macscope.service", level="WARNING"):
             service.close()
 

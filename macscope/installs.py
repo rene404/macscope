@@ -11,12 +11,14 @@ from __future__ import annotations
 import logging
 import os
 import plistlib
+import stat
 from pathlib import Path
 
 log = logging.getLogger(__name__)
 
 # Info.plist eines gerade kopierten Bundles ist evtl. noch nicht lesbar: so lange warten.
 READ_GRACE = 60.0
+MAX_INFO = 10_000_000  # Bytes; übliche Info.plist-Dateien haben wenige KB
 
 
 def default_roots():
@@ -41,16 +43,28 @@ def find_apps(roots):
     return found
 
 
+def _load_plist(path):
+    """Nur normale Dateien begrenzter Größe lesen: Der Aufruf läuft im Hauptthread und darf nie warten."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_INFO:
+            raise ValueError("Keine normale Datei oder zu groß.")
+        with open(fd, "rb", closefd=False) as handle:
+            return plistlib.loads(handle.read(MAX_INFO))
+    finally:
+        os.close(fd)
+
+
 def _info_plist(path):
     candidates = [Path(path) / "Contents" / "Info.plist"]
     # iPhone-/iPad-Apps auf Apple Silicon: Wrapper/<Name>.app/Info.plist
     candidates += sorted((Path(path) / "Wrapper").glob("*.app/Info.plist"))
     for candidate in candidates:
         try:
-            with open(candidate, "rb") as handle:
-                return plistlib.load(handle)
-        except (OSError, plistlib.InvalidFileException, ValueError):
-            continue
+            return _load_plist(candidate)
+        except Exception:  # plistlib meldet je nach Inhalt sehr verschiedene Fehler
+            log.debug("%s nicht lesbar", candidate, exc_info=True)
     return None
 
 
@@ -93,15 +107,25 @@ class InstallWatcher:
         for path, first_seen in list(self.pending.items()):
             if path not in current:
                 continue  # wieder weg (z. B. abgebrochene Kopie); bleibt vorgemerkt
-            bundle = self.reader(path)
+            bundle = self._read(path)
             if bundle is None and now - first_seen < READ_GRACE:
                 continue
-            bundle = bundle or {"name": Path(path).stem, "bundle_id": ""}
+            if bundle is None:
+                log.warning("Angaben zu %r nicht lesbar, Dateiname wird verwendet", path)
+                bundle = {"name": Path(path).stem, "bundle_id": ""}
             found.append({**bundle, "path": path, "while_offline": path in self.offline})
             self.offline.discard(path)
             del self.pending[path]
             self.known.add(path)
         return found
+
+    def _read(self, path):
+        # Eine einzelne App darf den Durchlauf nicht abbrechen, sonst fehlen alle anderen.
+        try:
+            return self.reader(path)
+        except Exception:
+            log.debug("%s nicht lesbar", path, exc_info=True)
+            return None
 
     def _added(self, path):
         try:

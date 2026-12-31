@@ -3,6 +3,31 @@
 All notable changes to MacScope (called tidemark until 0.2.1). Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
 
+## [0.2.3] — 2026-12-31
+
+More reliable recording. Update from 0.2.1 or 0.2.2 by running the installer of
+the new tag again; the timeline and the access token are kept.
+
+### Added
+- Managed mode: the dashboard and `/api/status` show when the recorder service
+  is unreachable, how many events are waiting in the agent's memory and how many
+  were lost since the agent started (#49).
+
+### Fixed
+- Managed mode: events reported at the same moment after a recorder outage could
+  store one buffered event twice and lose another.
+- Managed mode: an event or command is no longer stored twice when the recorder
+  saved it but its answer was lost (#47). Exception: the recorder restarts
+  between saving and the repeated request.
+- Managed mode: text fields longer than 1000 characters are shortened before
+  they are sent to the recorder. Before, a very long one could keep later events
+  from being stored until the agent restarted.
+- Detection of newly installed apps: an app whose information cannot be read no
+  longer keeps other new apps from being reported.
+- The agent reads app information and writes its heartbeat only without waiting,
+  and ignores app information that is not a regular file or larger than 10 MB.
+  The log names each app whose information could not be read.
+
 ## [0.2.2] — 2026-12-29
 
 Safer updates and more visible protection of the stored data. Update by running

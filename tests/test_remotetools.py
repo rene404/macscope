@@ -1,11 +1,13 @@
+import os
 import plistlib
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from macscope import managed
+from macscope import installs, managed
 from macscope.installs import READ_GRACE, InstallWatcher, find_apps, read_bundle
 from macscope.remotetools import RemoteTools, valid_pattern
 from macscope.service import Service
@@ -78,6 +80,53 @@ class FilesystemTests(unittest.TestCase):
         (self.root / "Broken.app").mkdir()
         self.assertIsNone(read_bundle(str(self.root / "Broken.app")))
 
+    def test_unreadable_info_does_not_hide_other_apps(self):
+        watcher = InstallWatcher(roots=[self.root])
+        self.assertEqual(watcher.scan(1000.0), [])
+        header = b'<?xml version="1.0"?><plist version="1.0">'
+        for name, content in {"Empty": b"", "Text": b"kein plist", "Xml": header + b"<dict><key>",
+                              "Date": header + b"<date>gestern</date></plist>",
+                              "Binary": b"bplist00" + b"\xff" * 40}.items():
+            (self.root / f"{name}.app" / "Contents").mkdir(parents=True)
+            (self.root / f"{name}.app" / "Contents" / "Info.plist").write_bytes(content)
+            with self.subTest(name):
+                self.assertIsNone(read_bundle(str(self.root / f"{name}.app")))
+        make_app(self.root, "Good", "com.example.good")
+        with self.assertNoLogs("macscope.installs", "WARNING"):
+            self.assertEqual([app["bundle_id"] for app in watcher.scan(1001.0)], ["com.example.good"])
+        with self.assertLogs("macscope.installs", "WARNING") as logs:
+            found = watcher.scan(1001.0 + READ_GRACE)  # danach mit dem Dateinamen gemeldet, einmal
+        self.assertEqual(len(logs.output), 5)  # eine Warnung je App
+        self.assertEqual(sorted(app["name"] for app in found), ["Binary", "Date", "Empty", "Text", "Xml"])
+        self.assertEqual(watcher.scan(1002.0 + READ_GRACE), [])
+
+    def test_scan_never_waits_for_a_special_file(self):
+        watcher = InstallWatcher(roots=[self.root])
+        self.assertEqual(watcher.scan(1000.0), [])
+        special = self.root / "Special.app" / "Contents" / "Info.plist"
+        special.parent.mkdir(parents=True)
+        os.mkfifo(special)
+        (self.root / "Folder.app" / "Contents" / "Info.plist").mkdir(parents=True)
+        make_app(self.root, "Good", "com.example.good")
+        found = []
+        thread = threading.Thread(target=lambda: found.extend(watcher.scan(1001.0)), daemon=True)
+        thread.start()
+        thread.join(5)
+        waiting = thread.is_alive()
+        if waiting:  # hängenden Thread lösen, damit der Testlauf endet
+            os.close(os.open(special, os.O_RDWR | os.O_NONBLOCK))
+            thread.join(5)
+        self.assertFalse(waiting, "Der Durchlauf wartet auf die Datei")
+        self.assertEqual([app["bundle_id"] for app in found], ["com.example.good"])
+
+    def test_info_size_is_limited(self):
+        path = make_app(self.root, "Big", "com.example.big")
+        size = (Path(path) / "Contents" / "Info.plist").stat().st_size
+        with patch.object(installs, "MAX_INFO", size):
+            self.assertEqual(read_bundle(path)["bundle_id"], "com.example.big")
+        with patch.object(installs, "MAX_INFO", size - 1):
+            self.assertIsNone(read_bundle(path))
+
 
 class WatcherTests(unittest.TestCase):
     def setUp(self):
@@ -118,6 +167,18 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(self.watcher.scan(T0 + 5), [])
         [app] = self.watcher.scan(T0 + 5 + READ_GRACE)
         self.assertEqual((app["name"], app["bundle_id"]), ("Copying", ""))
+
+    def test_failing_reader_affects_only_its_app(self):
+        def reader(path):
+            if path == "/Applications/Bad.app":
+                raise RuntimeError("kaputt")
+            return self.bundles.get(path)
+        self.watcher.reader = reader
+        self.watcher.scan(1000.0)
+        self.add("/Applications/Bad.app", "Bad", "com.example.bad")
+        self.add("/Applications/Good.app", "Good", "com.example.good")
+        self.assertEqual([app["name"] for app in self.watcher.scan(1001.0)], ["Good"])
+        self.assertEqual([app["name"] for app in self.watcher.scan(1001.0 + READ_GRACE)], ["Bad"])
 
     def test_becomes_readable_within_grace(self):
         self.watcher.scan(T0)

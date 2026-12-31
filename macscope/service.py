@@ -110,6 +110,7 @@ class Service:
             self._updated = time.monotonic()
 
     def status(self):
+        health = getattr(self.store, "health", None)  # nur RemoteStore (verwalteter Modus)
         with self._lock:
             age = time.monotonic() - self._updated if self._updated else None
             return {
@@ -125,6 +126,7 @@ class Service:
                                                 if self.remote_tools.matches(app.get("bundle_id"), app.get("name"))}),
                 "retention_days": self.store.retention_days,
                 "filevault": self._filevault(),
+                "recorder": health() if health else None,
                 "scope": "Anwendungen der angemeldeten Benutzersitzung",
             }
 
@@ -269,7 +271,9 @@ class Service:
             return
         self._last_beat = now
         try:
-            fd = os.open(self.heartbeat_path, os.O_CREAT | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            # O_NONBLOCK: Der Hauptthread darf hier nie warten, auch wenn es keine normale Datei ist.
+            fd = os.open(self.heartbeat_path,
+                         os.O_CREAT | os.O_WRONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0), 0o600)
             try:
                 os.utime(fd)
             finally:

@@ -1,6 +1,6 @@
 name: Update-Test
 
-# Installiert den letzten Release und darüber den aktuellen Stand, mit echten launchd-Diensten.
+# Installiert einen früheren Release und darüber den aktuellen Stand, mit echten launchd-Diensten.
 # Nur auf Wegwerf-Rechnern von GitHub; das Skript verweigert jeden anderen Mac.
 on:
   push:
@@ -14,17 +14,15 @@ concurrency:
   group: update-test-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  OLD_TAG: v0.2.1
-
 jobs:
   update:
-    name: ${{ matrix.mode }}, ${{ matrix.part }}, ${{ matrix.env.os }}, Python ${{ matrix.env.python }}${{ matrix.env.only && ' (einziges)' || '' }}
+    name: ${{ matrix.old }}, ${{ matrix.mode }}, ${{ matrix.part }}, ${{ matrix.env.os }}, Python ${{ matrix.env.python }}${{ matrix.env.only && ' (einziges)' || '' }}
     runs-on: ${{ matrix.env.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        old: [v0.2.2, v0.2.1]
         env:
           - {os: macos-latest, python: "3.13", only: false}
           - {os: macos-latest, python: "3.14", only: true}
@@ -32,8 +30,10 @@ jobs:
         mode: [unverwaltet, verwaltet]
         part: [update, haenger, rueckweg]
         include:
-          - {env: {os: macos-latest, python: "3.14", only: true}, mode: unverwaltet, part: pythonwechsel}
-          - {env: {os: macos-latest, python: "3.14", only: true}, mode: verwaltet, part: pythonwechsel}
+          - {old: v0.2.2, env: {os: macos-latest, python: "3.14", only: true}, mode: unverwaltet, part: pythonwechsel}
+          - {old: v0.2.2, env: {os: macos-latest, python: "3.14", only: true}, mode: verwaltet, part: pythonwechsel}
+          - {old: v0.2.1, env: {os: macos-latest, python: "3.14", only: true}, mode: unverwaltet, part: pythonwechsel}
+          - {old: v0.2.1, env: {os: macos-latest, python: "3.14", only: true}, mode: verwaltet, part: pythonwechsel}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,7 +42,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.OLD_TAG }}
+          ref: ${{ matrix.old }}
           path: alt
           persist-credentials: false
 
