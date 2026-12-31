@@ -9,7 +9,7 @@ activity timeline, safe remote actions and live screen access over
 the timeline stays on the target Mac. Traffic is end-to-end encrypted, even
 when Tailscale has to relay it.
 
-> **Status: 0.2.2.** Phase 0 and A (activity timeline, managed mode, live
+> **Status: 0.2.3.** Phase 0 and A (activity timeline, managed mode, live
 > screen via Apple Screen Sharing) were accepted on a test Mac with 0.2.0.
 > Unit, HTTP, browser and update tests run in CI. See [Roadmap](#roadmap) and the
 > [changelog](CHANGELOG.md).
@@ -67,12 +67,12 @@ is **not** a complete process audit and only sees the logged-in GUI session.
 ## Installation
 
 Install from a release tag; `develop`, the default branch, holds unreleased
-work. Replace `v0.2.2` with the [latest tag](https://github.com/rene404/macscope/tags)
+work. Replace `v0.2.3` with the [latest tag](https://github.com/rene404/macscope/tags)
 (see the [changelog](CHANGELOG.md)).
 
 ```bash
-git clone -b v0.2.2 https://github.com/rene404/macscope.git ~/macscope-0.2.2
-cd ~/macscope-0.2.2
+git clone -b v0.2.3 https://github.com/rene404/macscope.git ~/macscope-0.2.3
+cd ~/macscope-0.2.3
 ```
 
 ### Recommended: managed mode
@@ -115,7 +115,7 @@ from the new command line: repeat every option you used before (`--allow-app`,
 `diagnose` and in the dashboard.
 
 If an update to 0.2.1 stopped with `Bootstrap failed: 5` and the agent no longer
-runs, install 0.2.2 over it; no cleanup is needed.
+runs, install 0.2.3 over it; no cleanup is needed.
 
 To go back, run the installer of the older tag with the same options. 0.2.1 can
 stop with `Bootstrap failed: 5`; run the same command again. The timeline and
