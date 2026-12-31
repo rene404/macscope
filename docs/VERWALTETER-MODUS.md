@@ -45,7 +45,8 @@ Im verwalteten Modus:
   angenommen). Endet der Agent selbst, ist der Puffer weg; das zählt niemand.
   Jeder Schreibvorgang trägt eine Kennung, damit eine Wiederholung nach verlorener
   Antwort nichts doppelt speichert (#47); nach einem Neustart des Dienstes kennt er
-  ältere Kennungen nicht mehr. Beim Start wartet der Agent bis zu 30 s
+  ältere Kennungen nicht mehr. Textfelder über 1000 Zeichen kürzt der Agent vor dem
+  Senden. Beim Start wartet der Agent bis zu 30 s
   auf den Dienst, sonst beendet er sich mit 75 und launchd versucht es erneut. Der
   Wächter lädt den Dienst nach, falls er entladen wurde.
 - **Time Machine:** Der Installer schließt `MacScope-Data` bei jeder Installation und

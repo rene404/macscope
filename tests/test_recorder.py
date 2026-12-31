@@ -306,6 +306,52 @@ class SocketTests(unittest.TestCase):
         remote.event("a.same", timestamp=1000.0)
         self.assertEqual(self.kinds(), ["a.same", "a.same"])
 
+    def test_long_text_is_shortened_and_recording_continues(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        for length in (recorder.MAX_REQUEST + 1000, 300_000):
+            app = {"name": "\U0001f600" * length, "bundle_id": "b" * length, "pid": 1, "launched_at": 1.0}
+            remote.event("a.long", app, {"path": "p" * length, "message": "\0" * length, "list": ["x" * length]})
+            remote.create_command(app)
+            remote.event("a.next")
+        self.assertEqual(self.kinds(), ["a.next", "action.queued", "a.long"] * 2)
+        stored = self.store.events(limit=9)["events"][-1]
+        self.assertEqual(stored["app_name"], "\U0001f600" * (recorder.MAX_TEXT - 1) + "…")
+        self.assertEqual({len(stored["details"][key]) for key in ("path", "message")}, {recorder.MAX_TEXT})
+        self.assertEqual(remote.health(), {"reachable": True, "pending": 0, "buffer": 1000,
+                                           "dropped_overflow": 0, "dropped_rejected": 0})
+
+    def test_long_text_from_an_outage_does_not_block_the_buffer(self):
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        remote.event("a.long", details={"path": "p" * 300_000})
+        self.serve()
+        remote.event("a.next")
+        self.assertEqual(self.kinds(), ["a.next", "a.long"])
+
+    def test_request_that_stays_too_large_is_counted_and_not_sent(self):
+        many = {str(index): "x" * 900 for index in range(100)}
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        self.serve()
+        with self.assertRaises(ServiceError) as caught:
+            remote.event("a.many", details=many)
+        self.assertEqual(caught.exception.status, 413)
+        remote.event("a.next")
+        self.assertEqual(self.kinds(), ["a.next"])
+        self.assertEqual((remote.health()["reachable"], remote.health()["dropped_rejected"]), (True, 1))
+
+    def test_buffered_event_refused_as_too_large_is_dropped(self):
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        remote.event("a.refused", details={"path": "p" * 900})
+        self.serve()
+        with patch.object(recorder, "MAX_REQUEST", 500), self.assertLogs("macscope.recorder", "WARNING"):
+            remote.event("a.next")
+        self.assertEqual(self.kinds(), ["a.next"])
+        self.assertEqual((remote.pending(), remote.health()["dropped_rejected"]), (0, 1))
+
     def test_reconnects_after_recorder_restart(self):
         server = self.serve()
         remote = RemoteStore(self.socket, timeout=1)
