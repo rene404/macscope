@@ -37,6 +37,7 @@ from .store import COMMAND_STATUSES, Store, load_token, private_directory
 
 MAX_REQUEST = 64 * 1024
 MAX_RESPONSE = 4 * 1024 * 1024
+MAX_TEXT = 1000  # Zeichen je Textfeld; auch mit JSON-Maskierung bleibt ein Ereignis unter MAX_REQUEST
 OPERATIONS = {
     "event": frozenset({"kind", "app", "details", "timestamp"}),
     "events": frozenset({"before", "after", "limit", "query", "kind"}),
@@ -252,6 +253,17 @@ class RecorderServer(socketserver.ThreadingUnixStreamServer):
                 pass
 
 
+def _shorten(value):
+    """Überlange Texte (auch verschachtelt) kürzen, damit die Anfrage angenommen wird."""
+    if isinstance(value, str):
+        return value if len(value) <= MAX_TEXT else value[:MAX_TEXT - 1] + "…"
+    if isinstance(value, dict):
+        return {key: _shorten(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_shorten(item) for item in value]
+    return value
+
+
 class RemoteStore:
     """Store-Ersatz im Agenten: gleiche Methoden, Daten beim Aufzeichnungsdienst.
 
@@ -311,6 +323,9 @@ class RemoteStore:
         if op in WRITES:
             request["id"] = _request_id or secrets.token_hex(16)
         payload = json.dumps(request).encode() + b"\n"
+        if len(payload) > MAX_REQUEST:
+            # Nicht senden: Der Dienst trennt dann die Verbindung, das sähe wie ein Ausfall aus.
+            raise ServiceError("Anfrage zu groß.", 413)
         with self._lock:
             response = self._exchange(payload)
         if not isinstance(response, dict):
@@ -331,7 +346,9 @@ class RemoteStore:
         while self._pending:
             try:
                 self._send_event(*self._pending[0])
-            except ValueError:
+            except (ValueError, ServiceError) as error:
+                if isinstance(error, ServiceError) and error.status != 413:
+                    raise
                 # Vom Dienst abgelehnt: verwerfen, sonst blockiert es den Puffer dauerhaft.
                 log.warning("Gepuffertes Ereignis %s abgelehnt und verworfen", self._pending[0][1])
                 self._rejected += 1
@@ -360,6 +377,7 @@ class RemoteStore:
 
     def event(self, kind, app=None, details=None, timestamp=None):
         timestamp = time.time() if timestamp is None else timestamp
+        app, details = _shorten(app), _shorten(details)
         # Dieselbe Kennung beim Nachtragen: Vielleicht kam das Ereignis an und nur die Antwort nicht.
         request_id = secrets.token_hex(16)
         with self._event_lock:
@@ -383,7 +401,7 @@ class RemoteStore:
         return self._call("summary", boundaries=boundaries)
 
     def create_command(self, target):
-        return self._call("create_command", target=target)
+        return self._call("create_command", target=_shorten(target))
 
     def set_command(self, command_id, status, message):
         return self._call("set_command", command_id=command_id, status=status, message=message)

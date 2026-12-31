@@ -16,6 +16,9 @@ releases are tagged on `main` (gitflow).
 - Managed mode: an event or command is no longer stored twice when the recorder
   saved it but its answer was lost (#47). Exception: the recorder restarts
   between saving and the repeated request.
+- Managed mode: text fields longer than 1000 characters are shortened before
+  they are sent to the recorder. Before, a very long one could keep later events
+  from being stored until the agent restarted.
 
 ## [0.2.2] — 2026-12-29
 
