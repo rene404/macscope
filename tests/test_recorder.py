@@ -322,6 +322,53 @@ class SocketTests(unittest.TestCase):
         self.assertEqual(remote.health(), {"reachable": True, "pending": 0, "buffer": 1000,
                                            "dropped_overflow": 0, "dropped_rejected": 0})
 
+    def test_text_is_shortened_only_above_the_limit(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        remote.event("a.text", details={"fits": "x" * 1000, "long": "x" * 1001})
+        details = self.store.events(limit=1)["events"][0]["details"]
+        self.assertEqual(details, {"fits": "x" * 1000, "long": "x" * 999 + "…"})
+
+    def test_largest_event_fits_into_a_request(self):
+        # Fünf volle Textfelder aus Zeichen, die im JSON am meisten Platz brauchen.
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        text = "\U0001f600" * 5000
+        remote.event("a.full", {"name": text, "bundle_id": text, "pid": 1},
+                     {"path": text, "message": text, "reason": text})
+        self.assertEqual(self.kinds(), ["a.full"])
+
+    def test_request_size_limit_is_exact(self):
+        self.serve()
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        request_id = "i" * 32
+
+        def details(padding):
+            return {"text": "x" * padding}
+        empty = json.dumps({"op": "event", "args": {"kind": "a.size", "details": details(0)}, "id": request_id})
+        room = recorder.MAX_REQUEST - len(empty) - 1  # 1 = Zeilenende
+        remote._call("event", request_id, kind="a.size", details=details(room))
+        self.assertEqual(self.kinds(), ["a.size"])
+        with self.assertRaises(ServiceError) as caught:
+            remote._call("event", request_id, kind="a.size", details=details(room + 1))
+        self.assertEqual(caught.exception.status, 413)
+        self.assertTrue(remote.health()["reachable"])
+
+    def test_recorder_error_keeps_the_buffer(self):
+        remote = RemoteStore(self.socket, timeout=1)
+        self.addCleanup(remote.close)
+        remote.event("a.waiting")
+        self.serve()
+        with patch.object(self.store, "event", side_effect=OSError("Platte voll")), \
+                self.assertLogs("macscope.recorder", "ERROR"), self.assertRaises(ServiceError):
+            remote.event("a.lost")
+        self.assertEqual((remote.pending(), remote.health()["dropped_rejected"]), (1, 1))
+        remote.event("a.next")
+        self.assertEqual(self.kinds(), ["a.next", "a.waiting"])
+
     def test_long_text_from_an_outage_does_not_block_the_buffer(self):
         remote = RemoteStore(self.socket, timeout=1)
         self.addCleanup(remote.close)
