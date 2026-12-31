@@ -49,8 +49,8 @@ def _info_plist(path):
         try:
             with open(candidate, "rb") as handle:
                 return plistlib.load(handle)
-        except (OSError, plistlib.InvalidFileException, ValueError):
-            continue
+        except Exception:  # plistlib meldet je nach Inhalt sehr verschiedene Fehler
+            log.debug("%s nicht lesbar", candidate, exc_info=True)
     return None
 
 
@@ -93,7 +93,7 @@ class InstallWatcher:
         for path, first_seen in list(self.pending.items()):
             if path not in current:
                 continue  # wieder weg (z. B. abgebrochene Kopie); bleibt vorgemerkt
-            bundle = self.reader(path)
+            bundle = self._read(path)
             if bundle is None and now - first_seen < READ_GRACE:
                 continue
             bundle = bundle or {"name": Path(path).stem, "bundle_id": ""}
@@ -102,6 +102,14 @@ class InstallWatcher:
             del self.pending[path]
             self.known.add(path)
         return found
+
+    def _read(self, path):
+        # Eine einzelne App darf den Durchlauf nicht abbrechen, sonst fehlen alle anderen.
+        try:
+            return self.reader(path)
+        except Exception:
+            log.debug("%s nicht lesbar", path, exc_info=True)
+            return None
 
     def _added(self, path):
         try:

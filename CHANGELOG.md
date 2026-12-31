@@ -19,6 +19,8 @@ releases are tagged on `main` (gitflow).
 - Managed mode: text fields longer than 1000 characters are shortened before
   they are sent to the recorder. Before, a very long one could keep later events
   from being stored until the agent restarted.
+- Detection of newly installed apps: an app whose information cannot be read no
+  longer keeps other new apps from being reported.
 
 ## [0.2.2] — 2026-12-29
 
