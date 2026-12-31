@@ -82,6 +82,8 @@ class Mode:
 
     def __init__(self, old, new):
         self.old, self.new = old, new
+        # 0.2.1 hat bekannte Installerfehler, die hier als Gegenprobe verlangt werden; ab 0.2.2 behoben.
+        self.old_is_fixed = tuple(map(int, version_of(old).split("."))) >= (0, 2, 2)
         self.env = None
         self.token_value = None
         self.marker = None
@@ -148,8 +150,9 @@ class Mode:
             status = wait_for(self.status, "Dashboard antwortet nicht", 90)
         print(f"Dashboard antwortet nach {time.monotonic() - begun:.1f} s", flush=True)
         pid = pid_of(self.agent)  # der Wächter kann einen sehr langsamen Start neu angestoßen haben
-        # Das Feld gibt es erst seit 0.2.2: beweist, welche Fassung antwortet.
-        check(("filevault" in status) == (source == self.new), f"falsche Fassung antwortet: {sorted(status)}")
+        check(status["version"] == version_of(source), f"falsche Fassung antwortet: {status['version']}")
+        if source == self.new:
+            self.verify_recorder(status["recorder"])
         installed = run(*self.sudo, self.python, "-I", "-c",
                         "from importlib.metadata import version; print(version('macscope-local'))", show=False)
         check(installed.stdout.strip() == version_of(source), f"installiert ist {installed.stdout.strip()}")
@@ -164,6 +167,9 @@ class Mode:
     def verify_services(self):
         pass
 
+    def verify_recorder(self, state):
+        check(state is None, f"unverwaltet gibt es keinen Aufzeichnungsdienst: {state}")
+
     def install_checked(self, source):
         previous = pid_of(self.agent)
         result = self.install(source)
@@ -174,15 +180,20 @@ class Mode:
 
     def install_old(self, reason):
         """0.2.1 kann am bekannten launchd-Fehler scheitern; dann hilft ein weiterer Aufruf (README, „Updating“)."""
+        old = version_of(self.old)
+        if self.old_is_fixed:
+            self.install_checked(self.old)
+            note(reason, "OK", f"1 Aufruf von {old}")
+            return
         previous = pid_of(self.agent)
         for attempt in range(1, 5):
             if self.install(self.old).returncode == 0:
                 break
             time.sleep(3)
         else:
-            raise AssertionError("0.2.1 lässt sich nach 4 Versuchen nicht installieren")
+            raise AssertionError(f"{old} lässt sich nach 4 Versuchen nicht installieren")
         self.verify(self.old, previous)
-        note(reason, "OK", f"{attempt} Aufruf(e) von 0.2.1 nötig")
+        note(reason, "OK", f"{attempt} Aufruf(e) von {old} nötig")
 
     # -- Ablauf ------------------------------------------------------------
     def main(self, part):
@@ -192,11 +203,12 @@ class Mode:
         getattr(self, f"part_{part}")(version_of(self.new), version_of(self.old))
 
     def part_update(self, new, old):
-        check(not self.excluded(), "Datenordner ist schon vor dem Update ausgeschlossen")
+        before = self.excluded()
+        check(before == self.old_is_fixed, f"Time-Machine-Ausschluss vor dem Update: {before}")
         self.install_checked(self.new)
         note(f"Update {old} → {new}", "OK", "Daten und Schlüssel unverändert, neue Fassung antwortet")
         check(self.excluded(), "Datenordner ist nicht aus Time Machine ausgeschlossen")
-        note("Time-Machine-Ausschluss nach dem Update", "OK", "vorher nicht ausgeschlossen")
+        note("Time-Machine-Ausschluss nach dem Update", "OK", f"vorher {'' if before else 'nicht '}ausgeschlossen")
         for _ in range(2):
             self.install_checked(self.new)
         check(self.excluded(), "Time-Machine-Ausschluss ging verloren")
@@ -210,6 +222,12 @@ class Mode:
         self.install_checked(self.new)
         note(f"{new} über einen hängenden Agenten installiert", "OK", f"{time.monotonic() - started:.0f} s")
         self.hang()
+        if self.old_is_fixed:
+            self.install_checked(self.old)
+            self.hang()
+            self.install_checked(self.new)
+            note(f"{old} und wieder {new}, je über einen hängenden Agenten", "OK", "kein „Bootstrap failed“")
+            return
         result = self.install(self.old)
         check(result.returncode != 0 and "Bootstrap failed" in result.stdout + result.stderr,
               f"{old} sollte hier mit „Bootstrap failed“ scheitern, sonst prüft dieser Fall nichts")
@@ -230,12 +248,14 @@ class Mode:
         check(before != "3.14", f"Ausgangslage falsch: Python {before}")
         self.use_only("3.14")
         check(self.python.is_symlink() and not self.python.exists(), "alte Umgebung zeigt nicht ins Leere")
-        self.old_python = FRAMEWORK / "3.14" / "bin" / "python3.14"  # sonst scheitert schon die Suche nach Python
-        result = self.install(self.old)
-        output = result.stdout + result.stderr
-        check(result.returncode != 0 and "No such file or directory" in output and "venv/bin/python" in output,
-              f"{old} sollte an den toten Verweisen scheitern, sonst prüft dieser Fall nichts")
-        note(f"Gegenprobe: {old} nach entferntem Python {before}", "Info", "scheitert an den toten Verweisen, wie erwartet")
+        if not self.old_is_fixed:
+            self.old_python = FRAMEWORK / "3.14" / "bin" / "python3.14"  # sonst scheitert schon die Suche nach Python
+            result = self.install(self.old)
+            output = result.stdout + result.stderr
+            check(result.returncode != 0 and "No such file or directory" in output and "venv/bin/python" in output,
+                  f"{old} sollte an den toten Verweisen scheitern, sonst prüft dieser Fall nichts")
+            note(f"Gegenprobe: {old} nach entferntem Python {before}", "Info",
+                 "scheitert an den toten Verweisen, wie erwartet")
         self.install_checked(self.new)
         check(self.python_version() == "3.14", f"Umgebung nutzt Python {self.python_version()}")
         note(f"Update {old} → {new}, Python {before} entfernt, nur noch 3.14", "OK", "Umgebung neu angelegt")
@@ -289,8 +309,12 @@ class Managed(Mode):
         check(pid_of(self.recorder), "Aufzeichnungsdienst läuft nicht")
         check(loaded(self.watchdog), "Wächter ist nicht geladen")
 
+    def verify_recorder(self, state):
+        check(state["reachable"] and not state["dropped_overflow"] and not state["dropped_rejected"],
+              f"Aufzeichnungsdienst meldet Ausfall oder Verluste: {state}")
+
     def start_old(self, old):
-        if self.only_new_python:
+        if self.only_new_python and not self.old_is_fixed:
             result = self.install(self.old)
             check(result.returncode != 0 and "Kein Python" in result.stdout + result.stderr,
                   f"{old} sollte ohne Python 3.11–3.13 abbrechen")

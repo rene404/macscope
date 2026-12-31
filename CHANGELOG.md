@@ -3,7 +3,10 @@
 All notable changes to MacScope (called tidemark until 0.2.1). Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
 
-## [Unreleased]
+## [0.2.3] — 2026-12-31
+
+More reliable recording. Update from 0.2.1 or 0.2.2 by running the installer of
+the new tag again; the timeline and the access token are kept.
 
 ### Added
 - Managed mode: the dashboard and `/api/status` show when the recorder service
