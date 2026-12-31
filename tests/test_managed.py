@@ -241,6 +241,22 @@ class HeartbeatTests(unittest.TestCase):
         self.assertEqual(target.stat().st_mtime, 1000)
         service.close()
 
+    def test_beat_never_waits_for_a_special_file(self):
+        path = self.directory / "heartbeat"
+        os.mkfifo(path)
+        service = Service(Store(self.directory / "state"), managed=True, heartbeat_path=path)
+        with self.assertLogs("macscope.service", level="WARNING"):
+            thread = threading.Thread(target=service.beat, daemon=True)
+            thread.start()
+            thread.join(5)
+            waiting = thread.is_alive()
+            if waiting:  # hängenden Thread lösen, damit der Testlauf endet
+                reader = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+                thread.join(5)
+                os.close(reader)
+            self.assertFalse(waiting, "Das Lebenszeichen wartet auf die Datei")
+        service.close()
+
     def test_unmanaged_service_writes_no_heartbeat(self):
         service = Service(Store(self.directory / "state"))
         service.beat()

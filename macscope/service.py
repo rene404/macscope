@@ -271,7 +271,9 @@ class Service:
             return
         self._last_beat = now
         try:
-            fd = os.open(self.heartbeat_path, os.O_CREAT | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            # O_NONBLOCK: Der Hauptthread darf hier nie warten, auch wenn es keine normale Datei ist.
+            fd = os.open(self.heartbeat_path,
+                         os.O_CREAT | os.O_WRONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0), 0o600)
             try:
                 os.utime(fd)
             finally:

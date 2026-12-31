@@ -21,6 +21,9 @@ releases are tagged on `main` (gitflow).
   from being stored until the agent restarted.
 - Detection of newly installed apps: an app whose information cannot be read no
   longer keeps other new apps from being reported.
+- The agent reads app information and writes its heartbeat only without waiting,
+  and ignores app information that is not a regular file or larger than 10 MB.
+  The log names each app whose information could not be read.
 
 ## [0.2.2] — 2026-12-29
 
