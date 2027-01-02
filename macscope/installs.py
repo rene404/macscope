@@ -13,6 +13,7 @@ import os
 import plistlib
 import stat
 from pathlib import Path
+from xml.parsers import expat
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +57,35 @@ def _load_plist(path):
             data = handle.read(MAX_INFO)
     finally:
         os.close(fd)
-    return _binary_names(data) if data.startswith(b"bplist00") else plistlib.loads(data)
+    if data.startswith(b"bplist00"):
+        return _binary_names(data)
+    _check_doctype(data)
+    return plistlib.loads(data)
+
+
+class _PrologDone(Exception):
+    pass
+
+
+def _check_doctype(data):
+    """XML mit eigenen Deklarationen im DOCTYPE ablehnen; übliche Dateien verweisen nur auf Apples DTD.
+
+    Der Parser erkennt auch UTF-16. Er hält an der ersten Deklaration, sonst beim ersten Element an.
+    """
+    def doctype(_name, _system_id, _public_id, has_internal_subset):
+        if has_internal_subset:
+            raise ValueError("Eigene Deklarationen im DOCTYPE.")
+
+    def element(_name, _attributes):
+        raise _PrologDone
+
+    parser = expat.ParserCreate()
+    parser.StartDoctypeDeclHandler = doctype
+    parser.StartElementHandler = element
+    try:
+        parser.Parse(data, True)
+    except _PrologDone:
+        pass
 
 
 def _binary_names(data):

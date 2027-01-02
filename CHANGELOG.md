@@ -7,8 +7,9 @@ releases are tagged on `main` (gitflow).
 
 ### Changed
 - Detection of newly installed apps: from binary app information the agent reads
-  only the name and the bundle ID. App information larger than 1 MB is ignored
-  (before: 10 MB).
+  only the name and the bundle ID. App information larger than 1 MB (before:
+  10 MB) or with its own declarations in the DOCTYPE is not read; the app is
+  then reported with its file name.
 
 ## [0.2.3] — 2026-12-31
 

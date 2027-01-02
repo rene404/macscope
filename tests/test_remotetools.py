@@ -155,6 +155,21 @@ class FilesystemTests(unittest.TestCase):
                     expected["name"] = f"B{number}"
                 self.assertEqual(read_bundle(binary), expected)
 
+    def test_xml_info_with_own_declarations_is_unreadable(self):
+        public = 'PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"'
+        own = "[<!ELEMENT plist ANY>]"
+        number = 0
+        for encoding, bom in (("utf-8", b""), ("utf-8", b"\xef\xbb\xbf"),
+                              ("utf-16-le", b"\xff\xfe"), ("utf-16-be", b"\xfe\xff")):
+            for doctype, readable in (("", True), (f"<!DOCTYPE plist {public}>", True),
+                                      (f"<!DOCTYPE plist {own}>", False), (f"<!DOCTYPE plist {public} {own}>", False)):
+                number += 1
+                with self.subTest(encoding=encoding, bom=bom, doctype=doctype):
+                    text = (f'<?xml version="1.0" encoding="{encoding[:6].rstrip("-")}"?>{doctype}<plist version="1.0">'
+                            "<dict><key>CFBundleIdentifier</key><string>com.example.x</string></dict></plist>")
+                    bundle = read_bundle(self.write_info(f"X{number}", bom + text.encode(encoding)))
+                    self.assertEqual(bundle and bundle["bundle_id"], "com.example.x" if readable else None)
+
     def test_effort_follows_the_size_of_binary_info(self):
         count = 20_000  # so viele Listen, alle an derselben Stelle der Datei gespeichert
         objects = [b"\xd2" + struct.pack(">4H", 1, 2, 3, 4), b"\x5f\x10\x12CFBundleIdentifier", b"\x54List",
