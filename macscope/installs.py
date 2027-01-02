@@ -13,12 +13,15 @@ import os
 import plistlib
 import stat
 from pathlib import Path
+from xml.parsers import expat
 
 log = logging.getLogger(__name__)
 
 # Info.plist eines gerade kopierten Bundles ist evtl. noch nicht lesbar: so lange warten.
 READ_GRACE = 60.0
-MAX_INFO = 10_000_000  # Bytes; übliche Info.plist-Dateien haben wenige KB
+MAX_INFO = 1_000_000  # Bytes; übliche Info.plist-Dateien haben wenige KB
+MAX_KEYS = 5_000  # Einträge auf oberster Ebene; üblich sind unter 100
+NAME_KEYS = ("CFBundleIdentifier", "CFBundleDisplayName", "CFBundleName")
 
 
 def default_roots():
@@ -51,9 +54,88 @@ def _load_plist(path):
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_INFO:
             raise ValueError("Keine normale Datei oder zu groß.")
         with open(fd, "rb", closefd=False) as handle:
-            return plistlib.loads(handle.read(MAX_INFO))
+            data = handle.read(MAX_INFO)
     finally:
         os.close(fd)
+    if data.startswith(b"bplist00"):
+        return _binary_names(data)
+    _check_doctype(data)
+    return plistlib.loads(data)
+
+
+class _PrologDone(Exception):
+    pass
+
+
+def _check_doctype(data):
+    """XML mit eigenen Deklarationen im DOCTYPE ablehnen; übliche Dateien verweisen nur auf Apples DTD.
+
+    Der Parser erkennt auch UTF-16. Er hält an der ersten Deklaration, sonst beim ersten Element an.
+    """
+    def doctype(_name, _system_id, _public_id, has_internal_subset):
+        if has_internal_subset:
+            raise ValueError("Eigene Deklarationen im DOCTYPE.")
+
+    def element(_name, _attributes):
+        raise _PrologDone
+
+    parser = expat.ParserCreate()
+    parser.StartDoctypeDeclHandler = doctype
+    parser.StartElementHandler = element
+    try:
+        parser.Parse(data, True)
+    except _PrologDone:
+        pass
+
+
+def _binary_names(data):
+    """Nur ``NAME_KEYS`` aus dem obersten Dictionary einer binären plist lesen.
+
+    ``plistlib`` baut immer den ganzen Inhalt auf; der Aufwand hängt dort nicht nur von der
+    Dateigröße ab. Hier wird jeder Eintrag höchstens einmal und nichts Verschachteltes gelesen.
+    Aufbau des Formats: siehe ``plistlib._BinaryPlistParser``.
+    """
+    def number(start, size):
+        if not 1 <= size <= 8 or start + size > len(data):
+            raise ValueError("Ungültige binäre plist.")
+        return int.from_bytes(data[start:start + size], "big")
+
+    if len(data) < 40:
+        raise ValueError("Ungültige binäre plist.")
+    offset_size, ref_size = data[-26], data[-25]
+    count, top, table = (number(len(data) - back, 8) for back in (24, 16, 8))
+
+    def header(ref):
+        """``(Typ, Länge, Beginn des Inhalts)`` eines Objekts."""
+        if ref >= count:
+            raise ValueError("Ungültige binäre plist.")
+        start = number(table + ref * offset_size, offset_size)
+        token = number(start, 1)
+        kind, length, start = token & 0xF0, token & 0x0F, start + 1
+        if length == 0x0F:
+            size = 1 << (number(start, 1) & 0x03)
+            length, start = number(start + 1, size), start + 1 + size
+        return kind, length, start
+
+    def text(ref):
+        kind, length, start = header(ref)
+        if kind not in (0x50, 0x60):
+            return None
+        end = start + length * (2 if kind == 0x60 else 1)
+        if end > len(data):
+            raise ValueError("Ungültige binäre plist.")
+        return data[start:end].decode("utf-16-be" if kind == 0x60 else "ascii")
+
+    kind, length, start = header(top)
+    if kind != 0xD0 or length > MAX_KEYS:
+        raise ValueError("Kein Dictionary oder zu viele Einträge.")
+    longest = max(map(len, NAME_KEYS))
+    refs = {}
+    for index in range(length):
+        key = number(start + index * ref_size, ref_size)
+        if header(key)[1] <= longest and (name := text(key)) in NAME_KEYS:
+            refs[name] = number(start + (length + index) * ref_size, ref_size)
+    return {name: text(ref) for name, ref in refs.items()}
 
 
 def _info_plist(path):
