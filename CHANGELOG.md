@@ -3,6 +3,14 @@
 All notable changes to MacScope (called tidemark until 0.2.1). Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
 
+## [Unreleased]
+
+### Changed
+- Detection of newly installed apps: from binary app information the agent reads
+  only the name and the bundle ID. App information larger than 1 MB (before:
+  10 MB) or with its own declarations in the DOCTYPE is not read; the app is
+  then reported with its file name.
+
 ## [0.2.3] — 2026-12-31
 
 More reliable recording. Update from 0.2.1 or 0.2.2 by running the installer of

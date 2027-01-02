@@ -1,8 +1,11 @@
 import os
 import plistlib
+import random
+import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -126,6 +129,86 @@ class FilesystemTests(unittest.TestCase):
             self.assertEqual(read_bundle(path)["bundle_id"], "com.example.big")
         with patch.object(installs, "MAX_INFO", size - 1):
             self.assertIsNone(read_bundle(path))
+
+    def write_info(self, name, content):
+        path = self.root / f"{name}.app" / "Contents" / "Info.plist"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(content)
+        return str(self.root / f"{name}.app")
+
+    def test_binary_info_gives_the_same_names_as_xml(self):
+        filler = {f"Key{number}": [{"nested": number}, "x" * 20, b"data", 1.5, True] for number in range(300)}
+        for number, info in enumerate((
+            {"CFBundleIdentifier": "com.example.a", "CFBundleName": "A"},
+            {"CFBundleIdentifier": "com.example.b", "CFBundleName": "B", "CFBundleDisplayName": "Bücher 本 😀"},
+            {**filler, "CFBundleIdentifier": "com.example.c", "CFBundleName": "C" * 400},
+            {"CFBundleIdentifier": 7, "CFBundleName": ["C"]},
+            {"CFBundleDisplayName": "", "CFBundleName": "D"},
+            {"Ümlaut": 1},
+            {},
+        )):
+            with self.subTest(number):
+                xml, binary = (self.write_info(f"{kind}{number}", plistlib.dumps(info, fmt=fmt))
+                               for kind, fmt in (("X", plistlib.FMT_XML), ("B", plistlib.FMT_BINARY)))
+                expected = read_bundle(xml)
+                if expected["name"] == f"X{number}":  # kein Name in der Datei: Dateiname
+                    expected["name"] = f"B{number}"
+                self.assertEqual(read_bundle(binary), expected)
+
+    def test_xml_info_with_own_declarations_is_unreadable(self):
+        public = 'PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"'
+        own = "[<!ELEMENT plist ANY>]"
+        number = 0
+        for encoding, bom in (("utf-8", b""), ("utf-8", b"\xef\xbb\xbf"),
+                              ("utf-16-le", b"\xff\xfe"), ("utf-16-be", b"\xfe\xff")):
+            for doctype, readable in (("", True), (f"<!DOCTYPE plist {public}>", True),
+                                      (f"<!DOCTYPE plist {own}>", False), (f"<!DOCTYPE plist {public} {own}>", False)):
+                number += 1
+                with self.subTest(encoding=encoding, bom=bom, doctype=doctype):
+                    text = (f'<?xml version="1.0" encoding="{encoding[:6].rstrip("-")}"?>{doctype}<plist version="1.0">'
+                            "<dict><key>CFBundleIdentifier</key><string>com.example.x</string></dict></plist>")
+                    bundle = read_bundle(self.write_info(f"X{number}", bom + text.encode(encoding)))
+                    self.assertEqual(bundle and bundle["bundle_id"], "com.example.x" if readable else None)
+
+    def test_effort_follows_the_size_of_binary_info(self):
+        count = 20_000  # so viele Listen, alle an derselben Stelle der Datei gespeichert
+        objects = [b"\xd2" + struct.pack(">4H", 1, 2, 3, 4), b"\x5f\x10\x12CFBundleIdentifier", b"\x54List",
+                   b"\x5f\x10\x10com.example.many",
+                   b"\xaf\x11" + struct.pack(f">H{count}H", count, *range(5, 5 + count)),
+                   b"\xaf\x11" + struct.pack(f">H{count}H", count, *[1] * count)]
+        content, offsets = b"bplist00", []
+        for item in objects:
+            offsets.append(len(content))
+            content += item
+        offsets += offsets[-1:] * (count - 1)
+        table = struct.pack(f">{len(offsets)}I", *offsets)
+        path = self.write_info("Many", content + table + struct.pack(">6xBBQQQ", 4, 2, len(offsets), 0, len(content)))
+        start = time.monotonic()
+        self.assertEqual(read_bundle(path), {"name": "Many", "bundle_id": "com.example.many"})
+        self.assertLess(time.monotonic() - start, 1)
+
+    def test_number_of_entries_in_binary_info_is_limited(self):
+        info = {"CFBundleIdentifier": "com.example.keys", "A": 1, "B": 2}
+        path = self.write_info("Keys", plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+        with patch.object(installs, "MAX_KEYS", 3):
+            self.assertEqual(read_bundle(path)["bundle_id"], "com.example.keys")
+        with patch.object(installs, "MAX_KEYS", 2):
+            self.assertIsNone(read_bundle(path))
+
+    def test_damaged_binary_info_is_only_unreadable(self):
+        good = plistlib.dumps({"CFBundleIdentifier": "com.example.x", "CFBundleName": "Größe"},
+                              fmt=plistlib.FMT_BINARY)
+        source = random.Random(1)
+        for _ in range(3000):
+            data = bytearray(good)
+            for _ in range(source.randint(1, 4)):
+                data[source.randrange(8, len(data))] = source.randrange(256)
+            data = bytes(data[:source.choice((len(data), source.randrange(8, len(data))))])
+            try:
+                names = installs._binary_names(data)
+            except ValueError:
+                continue
+            self.assertLessEqual(set(names), set(installs.NAME_KEYS))
 
 
 class WatcherTests(unittest.TestCase):
