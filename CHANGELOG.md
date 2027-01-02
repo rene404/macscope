@@ -3,7 +3,11 @@
 All notable changes to MacScope (called tidemark until 0.2.1). Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
 
-## [Unreleased]
+## [0.2.4] — 2027-01-02
+
+More robust detection of newly installed apps. Update from 0.2.1 or later by
+running the installer of the new tag again; the timeline and the access token
+are kept.
 
 ### Changed
 - Detection of newly installed apps: from binary app information the agent reads

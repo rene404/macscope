@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        old: [v0.2.2, v0.2.1]
+        old: [v0.2.3, v0.2.2, v0.2.1]
         env:
           - {os: macos-latest, python: "3.13", only: false}
           - {os: macos-latest, python: "3.14", only: true}
@@ -30,6 +30,8 @@ jobs:
         mode: [unverwaltet, verwaltet]
         part: [update, haenger, rueckweg]
         include:
+          - {old: v0.2.3, env: {os: macos-latest, python: "3.14", only: true}, mode: unverwaltet, part: pythonwechsel}
+          - {old: v0.2.3, env: {os: macos-latest, python: "3.14", only: true}, mode: verwaltet, part: pythonwechsel}
           - {old: v0.2.2, env: {os: macos-latest, python: "3.14", only: true}, mode: unverwaltet, part: pythonwechsel}
           - {old: v0.2.2, env: {os: macos-latest, python: "3.14", only: true}, mode: verwaltet, part: pythonwechsel}
           - {old: v0.2.1, env: {os: macos-latest, python: "3.14", only: true}, mode: unverwaltet, part: pythonwechsel}
